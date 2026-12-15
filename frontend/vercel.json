@@ -1,5 +1,4 @@
 {
-  "regions": ["arn1", "fra1"],
   "rewrites": [
     {
       "source": "/(.*)",
