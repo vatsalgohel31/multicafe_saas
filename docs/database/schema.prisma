@@ -1,0 +1,447 @@
+// ============================================================================
+// Multi-Cafe SaaS Platform (Sweden) — Prisma ORM Schema
+// ============================================================================
+// Synchronized 1-to-1 with docs/database/schema.sql
+// Target Database : EU PostgreSQL 15+ (Neon / Supabase / Render Frankfurt)
+// Note            : PostgreSQL RLS policies, CHECK constraints, expression
+//                   indexes (LOWER(email)), and updated_at triggers are
+//                   applied via Prisma custom SQL migrations from schema.sql.
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")       // Runtime non-superuser pooled URL (RLS enforced)
+  directUrl = env("DIRECT_DATABASE_URL") // Migration owner URL (prisma migrate deploy)
+}
+
+// ----------------------------------------------------------------------------
+// ENUMS (9)
+// ----------------------------------------------------------------------------
+
+enum CafeStatus {
+  DRAFT
+  ACTIVE
+  SUSPENDED
+
+  @@map("cafe_status")
+}
+
+enum WebsiteStyle {
+  STANDARD_TEMPLATE
+  CUSTOM_3D
+
+  @@map("website_style")
+}
+
+enum PosIntegrationStatus {
+  NONE
+  CONFIGURING
+  ACTIVE
+  REVOKED
+
+  @@map("pos_integration_status")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  CAFE_ADMIN
+  CAFE_STAFF
+
+  @@map("user_role")
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+  NO_SHOW
+
+  @@map("booking_status")
+}
+
+enum OrderStatus {
+  PENDING_POS
+  PAID
+  PREPARING
+  SERVED
+  CANCELLED
+  REFUNDED
+
+  @@map("order_status")
+}
+
+enum PaymentMethod {
+  SWISH
+  CARD
+  POS_TERMINAL
+
+  @@map("payment_method")
+}
+
+enum GdprRequestType {
+  EXPORT
+  DELETE
+  ANONYMIZE
+
+  @@map("gdpr_request_type")
+}
+
+enum GdprRequestStatus {
+  COMPLETED
+  FAILED
+
+  @@map("gdpr_request_status")
+}
+
+// ----------------------------------------------------------------------------
+// MODELS (13)
+// ----------------------------------------------------------------------------
+
+model Cafe {
+  id                   String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                 String       @db.VarChar(150)
+  slug                 String       @unique @db.VarChar(100)
+  customDomain         String?      @unique @map("custom_domain") @db.VarChar(255)
+  status               CafeStatus   @default(DRAFT)
+
+  // Layer 1 Branding & Showcase Website
+  logoUrl              String?      @map("logo_url") @db.Text
+  logoPublicId         String?      @map("logo_public_id") @db.VarChar(255)
+  primaryColor         String       @default("#1F2937") @map("primary_color") @db.VarChar(7)
+  secondaryColor       String       @default("#D97706") @map("secondary_color") @db.VarChar(7)
+  websiteStyle         WebsiteStyle @default(STANDARD_TEMPLATE) @map("website_style")
+  defaultLocale        String       @default("sv") @map("default_locale") @db.VarChar(5)
+  supportedLocales     String[]     @default(["sv", "en"]) @map("supported_locales")
+  websiteConfig        Json         @default("{}") @map("website_config") @db.JsonB
+
+  // Google Business Profile & Location
+  googlePlaceId        String?      @map("google_place_id") @db.VarChar(255)
+  googleMapsUrl        String?      @map("google_maps_url") @db.Text
+  googleReviewsUrl     String?      @map("google_reviews_url") @db.Text
+  addressLine          String?      @map("address_line") @db.VarChar(255)
+  postalCode           String?      @map("postal_code") @db.VarChar(20)
+  city                 String?      @db.VarChar(100)
+  country              String       @default("SE") @db.Char(2)
+  phone                String?      @db.VarChar(30)
+  contactEmail         String?      @map("contact_email") @db.VarChar(255)
+  openingHours         Json         @default("{}") @map("opening_hours") @db.JsonB
+
+  // Gate 2: Runtime Service Flags (JSONB)
+  enabledServices      Json         @default("{\"customWebsite\":true,\"qrMenuView\":true,\"qrMenuOrder\":false,\"tableBooking\":true,\"posPayment\":false}") @map("enabled_services") @db.JsonB
+
+  // Gate 4: GDPR / IMY Compliance
+  orgNumber            String?      @map("org_number") @db.VarChar(20)
+  dpaSigned            Boolean      @default(false) @map("dpa_signed")
+  dpaSignedAt          DateTime?    @map("dpa_signed_at") @db.Timestamptz(6)
+  dpaDocumentUrl       String?      @map("dpa_document_url") @db.Text
+  privacyPolicySv      String?      @map("privacy_policy_sv") @db.Text
+  privacyPolicyEn      String?      @map("privacy_policy_en") @db.Text
+  privacyPolicyVersion String       @default("1.0") @map("privacy_policy_version") @db.VarChar(20)
+  bookingRetentionDays Int          @default(90) @map("booking_retention_days")
+
+  // Gate 4: Skatteverket SKVFS 2021:17 POS Certification Guard
+  posProvider          String?              @map("pos_provider") @db.VarChar(50)
+  posIntegrationStatus PosIntegrationStatus @default(NONE) @map("pos_integration_status")
+  posCertifiedSkvfs    Boolean              @default(false) @map("pos_certified_skvfs")
+  posMerchantRef       String?              @map("pos_merchant_ref") @db.VarChar(255)
+
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  users                User[]
+  galleryImages        CafeGalleryImage[]
+  menuCategories       MenuCategory[]
+  menuItems            MenuItem[]
+  tables               CafeTable[]
+  tableBookings        TableBooking[]
+  orders               Order[]
+  orderItems           OrderItem[]
+  gdprRequests         GdprRequest[]
+  auditLogs            AuditLog[]
+  cookieConsentLogs    CookieConsentLog[]
+
+  @@index([status], map: "idx_cafes_status")
+  @@map("cafes")
+}
+
+model User {
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId              String?        @map("cafe_id") @db.Uuid
+  email               String         @unique @db.VarChar(255)
+  passwordHash        String         @map("password_hash") @db.Text
+  fullName            String         @map("full_name") @db.VarChar(150)
+  role                UserRole
+  isActive            Boolean        @default(true) @map("is_active")
+  mustChangePassword  Boolean        @default(true) @map("must_change_password")
+  lastLoginAt         DateTime?      @map("last_login_at") @db.Timestamptz(6)
+  createdAt           DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  // Relations
+  cafe                Cafe?          @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  refreshTokens       RefreshToken[]
+  handledGdprRequests GdprRequest[]  @relation("GdprHandledBy")
+  auditLogs           AuditLog[]     @relation("AuditActor")
+
+  @@index([cafeId], map: "idx_users_cafe_id")
+  @@index([role], map: "idx_users_role")
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash") @db.Char(64)
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  userAgent String?   @map("user_agent") @db.VarChar(255)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId], map: "idx_refresh_tokens_user_id")
+  @@index([expiresAt], map: "idx_refresh_tokens_expires_at")
+  @@map("refresh_tokens")
+}
+
+model CafeGalleryImage {
+  id                 String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId             String   @map("cafe_id") @db.Uuid
+  imageUrl           String   @map("image_url") @db.Text
+  cloudinaryPublicId String   @map("cloudinary_public_id") @db.VarChar(255)
+  captionSv          String?  @map("caption_sv") @db.VarChar(255)
+  captionEn          String?  @map("caption_en") @db.VarChar(255)
+  sortOrder          Int      @default(0) @map("sort_order")
+  isActive           Boolean  @default(true) @map("is_active")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  cafe               Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, sortOrder], map: "idx_gallery_cafe_order")
+  @@map("cafe_gallery_images")
+}
+
+model MenuCategory {
+  id            String     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId        String     @map("cafe_id") @db.Uuid
+  nameSv        String     @map("name_sv") @db.VarChar(120)
+  nameEn        String?    @map("name_en") @db.VarChar(120)
+  descriptionSv String?    @map("description_sv") @db.Text
+  descriptionEn String?    @map("description_en") @db.Text
+  sortOrder     Int        @default(0) @map("sort_order")
+  isActive      Boolean    @default(true) @map("is_active")
+  createdAt     DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cafe          Cafe       @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  items         MenuItem[]
+
+  @@unique([cafeId, nameSv], map: "uq_menu_categories_cafe_name_sv")
+  @@index([cafeId, sortOrder], map: "idx_menu_categories_cafe_order")
+  @@map("menu_categories")
+}
+
+model MenuItem {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId        String       @map("cafe_id") @db.Uuid
+  categoryId    String       @map("category_id") @db.Uuid
+  nameSv        String       @map("name_sv") @db.VarChar(150)
+  nameEn        String?      @map("name_en") @db.VarChar(150)
+  descriptionSv String?      @map("description_sv") @db.Text
+  descriptionEn String?      @map("description_en") @db.Text
+  priceOre      Int          @map("price_ore")
+  vatRateBps    Int          @default(1200) @map("vat_rate_bps")
+  dietaryTags   String[]     @default([]) @map("dietary_tags")
+  allergens     String[]     @default([])
+  imageUrl      String?      @map("image_url") @db.Text
+  imagePublicId String?      @map("image_public_id") @db.VarChar(255)
+  isAvailable   Boolean      @default(true) @map("is_available")
+  sortOrder     Int          @default(0) @map("sort_order")
+  posSku        String?      @map("pos_sku") @db.VarChar(100)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cafe          Cafe         @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  category      MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+
+  @@index([cafeId, categoryId, sortOrder], map: "idx_menu_items_cafe_category")
+  @@index([cafeId, isAvailable], map: "idx_menu_items_cafe_available")
+  @@map("menu_items")
+}
+
+model CafeTable {
+  id          String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId      String         @map("cafe_id") @db.Uuid
+  tableNumber String         @map("table_number") @db.VarChar(20)
+  label       String?        @db.VarChar(100)
+  capacity    Int            @default(2)
+  qrToken     String         @unique @map("qr_token") @db.VarChar(64)
+  isActive    Boolean        @default(true) @map("is_active")
+  createdAt   DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cafe        Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  bookings    TableBooking[]
+  orders      Order[]
+
+  @@unique([cafeId, tableNumber], map: "uq_cafe_tables_cafe_number")
+  @@index([cafeId, isActive], map: "idx_cafe_tables_cafe_active")
+  @@map("cafe_tables")
+}
+
+model TableBooking {
+  id                    String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId                String        @map("cafe_id") @db.Uuid
+  tableId               String?       @map("table_id") @db.Uuid
+  bookingReference      String        @map("booking_reference") @db.VarChar(20)
+  customerName          String        @map("customer_name") @db.VarChar(150)
+  customerPhone         String        @map("customer_phone") @db.VarChar(30)
+  customerEmail         String?       @map("customer_email") @db.VarChar(255)
+  bookingDate           DateTime      @map("booking_date") @db.Date
+  timeSlot              DateTime      @map("time_slot") @db.Time(6)
+  durationMinutes       Int           @default(90) @map("duration_minutes")
+  guestCount            Int           @map("guest_count")
+  specialRequests       String?       @map("special_requests") @db.Text
+  status                BookingStatus @default(PENDING)
+
+  // GDPR Integritetspolicy Consent Capture
+  privacyNoticeAccepted Boolean       @default(false) @map("privacy_notice_accepted")
+  privacyNoticeVersion  String        @default("1.0") @map("privacy_notice_version") @db.VarChar(20)
+  consentRecordedAt     DateTime?     @map("consent_recorded_at") @db.Timestamptz(6)
+  gdprAnonymizedAt      DateTime?     @map("gdpr_anonymized_at") @db.Timestamptz(6)
+
+  createdAt             DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cafe                  Cafe          @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  table                 CafeTable?    @relation(fields: [tableId], references: [id], onDelete: SetNull)
+
+  @@unique([cafeId, bookingReference], map: "uq_table_bookings_cafe_ref")
+  @@index([cafeId, bookingDate, status], map: "idx_table_bookings_cafe_date_status")
+  @@index([cafeId, customerPhone], map: "idx_table_bookings_cafe_phone")
+  @@map("table_bookings")
+}
+
+model Order {
+  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId             String         @map("cafe_id") @db.Uuid
+  tableId            String?        @map("table_id") @db.Uuid
+  orderNumber        String         @map("order_number") @db.VarChar(30)
+
+  // Optional PII (anonymized on GDPR erasure while keeping fiscal totals)
+  customerName       String?        @map("customer_name") @db.VarChar(150)
+  customerPhone      String?        @map("customer_phone") @db.VarChar(30)
+  customerEmail      String?        @map("customer_email") @db.VarChar(255)
+
+  // Amounts in Swedish öre (totalOre = subtotalOre + vatTotalOre)
+  subtotalOre        Int            @map("subtotal_ore")
+  vatTotalOre        Int            @map("vat_total_ore")
+  totalOre           Int            @map("total_ore")
+  currency           String         @default("SEK") @db.Char(3)
+
+  status             OrderStatus    @default(PENDING_POS)
+  paymentMethod      PaymentMethod? @map("payment_method")
+  paymentProviderRef String?        @map("payment_provider_ref") @db.VarChar(255)
+
+  // Certified Swedish POS / Skatteverket SKVFS 2021:17 Metadata
+  posOrderId         String?        @map("pos_order_id") @db.VarChar(255)
+  posReceiptNumber   String?        @map("pos_receipt_number") @db.VarChar(120)
+  posReceiptUrl      String?        @map("pos_receipt_url") @db.Text
+  posControlUnitId   String?        @map("pos_control_unit_id") @db.VarChar(120)
+  posSyncedAt        DateTime?      @map("pos_synced_at") @db.Timestamptz(6)
+
+  gdprAnonymizedAt   DateTime?      @map("gdpr_anonymized_at") @db.Timestamptz(6)
+  createdAt          DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  cafe               Cafe           @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  table              CafeTable?     @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  items              OrderItem[]
+
+  @@unique([cafeId, orderNumber], map: "uq_orders_cafe_order_number")
+  @@index([cafeId, createdAt(sort: Desc)], map: "idx_orders_cafe_created")
+  @@index([cafeId, status], map: "idx_orders_cafe_status")
+  @@index([cafeId, customerPhone], map: "idx_orders_cafe_phone")
+  @@map("orders")
+}
+
+model OrderItem {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId           String    @map("cafe_id") @db.Uuid
+  orderId          String    @map("order_id") @db.Uuid
+  menuItemId       String?   @map("menu_item_id") @db.Uuid
+  itemNameSnapshot String    @map("item_name_snapshot") @db.VarChar(150)
+  unitPriceOre     Int       @map("unit_price_ore")
+  vatRateBps       Int       @default(1200) @map("vat_rate_bps")
+  quantity         Int
+  lineTotalOre     Int       @map("line_total_ore")
+  notes            String?   @db.Text
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  cafe             Cafe      @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  order            Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem         MenuItem? @relation(fields: [menuItemId], references: [id], onDelete: SetNull)
+
+  @@index([orderId], map: "idx_order_items_order_id")
+  @@index([cafeId], map: "idx_order_items_cafe_id")
+  @@map("order_items")
+}
+
+model GdprRequest {
+  id                    String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId                String            @map("cafe_id") @db.Uuid
+  handledByUserId       String?           @map("handled_by_user_id") @db.Uuid
+  requestType           GdprRequestType   @map("request_type")
+  subjectIdentifierHash String            @map("subject_identifier_hash") @db.Char(64)
+  recordsAffected       Int               @default(0) @map("records_affected")
+  status                GdprRequestStatus @default(COMPLETED)
+  notes                 String?           @db.Text
+  createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  cafe                  Cafe              @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+  handledBy             User?             @relation("GdprHandledBy", fields: [handledByUserId], references: [id], onDelete: SetNull)
+
+  @@index([cafeId, createdAt(sort: Desc)], map: "idx_gdpr_requests_cafe_created")
+  @@map("gdpr_requests")
+}
+
+model AuditLog {
+  id          String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId      String?  @map("cafe_id") @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(100)
+  entityType  String   @map("entity_type") @db.VarChar(50)
+  entityId    String?  @map("entity_id") @db.Uuid
+  metadata    Json     @default("{}") @db.JsonB
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  cafe        Cafe?    @relation(fields: [cafeId], references: [id], onDelete: SetNull)
+  actor       User?    @relation("AuditActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([cafeId, createdAt(sort: Desc)], map: "idx_audit_logs_cafe_created")
+  @@index([action], map: "idx_audit_logs_action")
+  @@map("audit_logs")
+}
+
+model CookieConsentLog {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  cafeId        String   @map("cafe_id") @db.Uuid
+  consentToken  String   @map("consent_token") @db.VarChar(64)
+  essential     Boolean  @default(true)
+  analytics     Boolean  @default(false)
+  marketing     Boolean  @default(false)
+  policyVersion String   @default("1.0") @map("policy_version") @db.VarChar(20)
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  cafe          Cafe     @relation(fields: [cafeId], references: [id], onDelete: Cascade)
+
+  @@index([cafeId, consentToken], map: "idx_cookie_consent_cafe_token")
+  @@map("cookie_consent_logs")
+}
