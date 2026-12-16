@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createDynamicCors } from '../src/middleware/cors.js';
 import { signAccessToken } from '../src/lib/jwt.js';
 import { createMockPrisma } from './helpers/mockPrisma.js';
 import { invokeApp } from './helpers/invokeApp.js';
@@ -213,5 +214,39 @@ describe('4-Gate Middleware Pipeline & Tenant Isolation', () => {
     });
     expect(menuRes.status).toBe(200);
     expect(menuRes.body.cafe.slug).toBe('abc-cafe');
+  });
+
+  it('CORS: allows configured Vercel production & scoped preview origins while rejecting unrelated origins', async () => {
+    const express = (await import('express')).default;
+    const corsApp = express();
+    corsApp.use(createDynamicCors('https://multi-cafe-saas-system.vercel.app'));
+    corsApp.get('/ping', (_req, res) => res.json({ ok: true }));
+    corsApp.use((err, _req, res, _next) => res.status(403).json({ error: err.message }));
+
+    const prodRes = await invokeApp(corsApp, {
+      method: 'GET',
+      url: '/ping',
+      headers: { origin: 'https://multi-cafe-saas-system.vercel.app' },
+    });
+    expect(prodRes.status).toBe(200);
+    expect(prodRes.headers['access-control-allow-origin']).toBe('https://multi-cafe-saas-system.vercel.app');
+
+    const previewRes = await invokeApp(corsApp, {
+      method: 'GET',
+      url: '/ping',
+      headers: { origin: 'https://multi-cafe-saas-system-l3dvm6fyq-vatsal-gohel-s-projects.vercel.app' },
+    });
+    expect(previewRes.status).toBe(200);
+    expect(previewRes.headers['access-control-allow-origin']).toBe(
+      'https://multi-cafe-saas-system-l3dvm6fyq-vatsal-gohel-s-projects.vercel.app'
+    );
+
+    const evilRes = await invokeApp(corsApp, {
+      method: 'GET',
+      url: '/ping',
+      headers: { origin: 'https://multi-cafe-saas-system-evil.vercel.app' },
+    });
+    expect(evilRes.status).toBe(403);
+    expect(evilRes.body.error).toBe('CORS_ORIGIN_NOT_ALLOWED');
   });
 });

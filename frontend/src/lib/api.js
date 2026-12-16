@@ -23,14 +23,56 @@ export class ApiError extends Error {
   }
 }
 
+const RETRYABLE_GATEWAY_STATUSES = new Set([502, 503, 504]);
+const MAX_COLD_START_RETRIES = 2;
+const COLD_START_DELAY_MS = 2000;
+
+function isRemoteApiBase() {
+  return !API_BASE_URL.includes('localhost') && !API_BASE_URL.includes('127.0.0.1');
+}
+
+function shouldRetryRequest(path, options) {
+  if (!isRemoteApiBase()) return false;
+  const method = (options.method || 'GET').toUpperCase();
+  return method === 'GET' || method === 'HEAD' || path.startsWith('/api/auth/');
+}
+
+async function fetchWithColdStartRetry(url, fetchOptions, allowRetry) {
+  const attempts = allowRetry ? MAX_COLD_START_RETRIES + 1 : 1;
+  let lastError;
+
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      const res = await fetch(url, fetchOptions);
+      if (allowRetry && attempt < attempts - 1 && RETRYABLE_GATEWAY_STATUSES.has(res.status)) {
+        await new Promise((r) => setTimeout(r, COLD_START_DELAY_MS));
+        continue;
+      }
+      return res;
+    } catch (err) {
+      lastError = err;
+      if (!allowRetry || attempt >= attempts - 1) {
+        throw err;
+      }
+      await new Promise((r) => setTimeout(r, COLD_START_DELAY_MS));
+    }
+  }
+
+  throw lastError;
+}
+
 export async function refreshAccessToken() {
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
-      const res = await fetch(`${API_BASE_URL}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-      });
+      const res = await fetchWithColdStartRetry(
+        `${API_BASE_URL}/api/auth/refresh`,
+        {
+          method: 'POST',
+          credentials: 'include',
+        },
+        isRemoteApiBase()
+      );
       if (!res.ok) {
         inMemoryAccessToken = null;
         return null;
@@ -57,11 +99,15 @@ export async function apiRequest(path, options = {}, { retryOn401 = true } = {})
     headers.set('Authorization', `Bearer ${inMemoryAccessToken}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  });
+  const res = await fetchWithColdStartRetry(
+    `${API_BASE_URL}${path}`,
+    {
+      ...options,
+      headers,
+      credentials: 'include',
+    },
+    shouldRetryRequest(path, options)
+  );
 
   if (res.status === 401 && retryOn401 && !path.startsWith('/api/auth/login')) {
     const refreshed = await refreshAccessToken();

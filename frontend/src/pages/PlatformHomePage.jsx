@@ -10,7 +10,7 @@ import {
   Sparkles,
   Store,
 } from 'lucide-react';
-import { apiRequest } from '../lib/api.js';
+import { apiRequest, getApiBaseUrl } from '../lib/api.js';
 import { useAuth } from '../context/AuthContext.jsx';
 import { useLocale } from '../context/LocaleContext.jsx';
 import { LanguageToggle } from '../components/common/LanguageToggle.jsx';
@@ -25,9 +25,12 @@ export function PlatformHomePage() {
   const [customDomainCafe, setCustomDomainCafe] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [reloadNonce, setReloadNonce] = useState(0);
 
   useEffect(() => {
     let active = true;
+    setLoading(true);
+    setError('');
     const platformDomain = (import.meta.env.VITE_PLATFORM_DOMAIN || 'localhost').toLowerCase();
     const currentHost = window.location.hostname.toLowerCase();
     const isCustomHost =
@@ -59,7 +62,7 @@ export function PlatformHomePage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadNonce]);
 
   if (customDomainCafe) {
     return <CafeShowcaseView initialCafe={customDomainCafe} />;
@@ -191,12 +194,20 @@ export function PlatformHomePage() {
           {loading ? (
             <LoadingSpinner label="Loading active cafes..." />
           ) : error ? (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950 space-y-2">
-              <p className="font-semibold">Backend API is currently offline or unreachable</p>
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-sm text-amber-950 space-y-3">
+              <p className="font-semibold">Backend API is currently waking up or unreachable</p>
               <p className="text-xs text-amber-900">
-                {error} — Start the Express API (`backend/src/server.js`) with a migrated & seeded
-                PostgreSQL database to load live tenant cafes.
+                {error} — Target API: <code>{getApiBaseUrl()}</code>. If running on free-tier cloud
+                hosting, the backend may need a few seconds to wake up, or check that your backend
+                server is running.
               </p>
+              <button
+                type="button"
+                onClick={() => setReloadNonce((n) => n + 1)}
+                className="inline-flex items-center rounded-lg bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-amber-800 transition"
+              >
+                Retry Connection
+              </button>
             </div>
           ) : cafes.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500">

@@ -37,13 +37,40 @@ async function getAllowedCustomDomains() {
   return cachedCustomDomains;
 }
 
-export function createDynamicCors() {
+const VERCEL_TEAM_SUFFIX = '-vatsal-gohel-s-projects.vercel.app';
+
+function buildAllowedVercelPrefixes(staticOrigins) {
+  const prefixes = [];
+  for (const origin of staticOrigins) {
+    try {
+      const url = new URL(origin);
+      const host = url.hostname.toLowerCase();
+      if (url.protocol === 'https:' && host.endsWith('.vercel.app')) {
+        prefixes.push(host.slice(0, -'.vercel.app'.length));
+      }
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return prefixes;
+}
+
+function isAllowedVercelPreviewOrigin(url, allowedPrefixes) {
+  if (url.protocol !== 'https:' || allowedPrefixes.length === 0) return false;
+  const hostname = url.hostname.toLowerCase();
+  if (!hostname.endsWith(VERCEL_TEAM_SUFFIX)) return false;
+
+  return allowedPrefixes.some((prefix) => hostname.startsWith(`${prefix}-`));
+}
+
+export function createDynamicCors(originConfig = env.frontendOrigin) {
   const staticOrigins = new Set(
-    env.frontendOrigin
+    String(originConfig || '')
       .split(',')
       .map((s) => s.trim().replace(/\/+$/, ''))
       .filter(Boolean)
   );
+  const vercelPrefixes = buildAllowedVercelPrefixes(staticOrigins);
 
   return cors({
     credentials: true,
@@ -57,6 +84,9 @@ export function createDynamicCors() {
 
       try {
         const url = new URL(normalizedOrigin);
+        if (isAllowedVercelPreviewOrigin(url, vercelPrefixes)) {
+          return callback(null, true);
+        }
         const hostname = url.hostname.toLowerCase();
         const allowedDomains = await getAllowedCustomDomains();
         if (allowedDomains.has(hostname) && (url.protocol === 'https:' || !env.isProd)) {
