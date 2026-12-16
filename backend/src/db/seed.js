@@ -95,7 +95,11 @@ async function main() {
        VALUES
          ($1, 'admin@abccafe.se', $2, 'Astrid Lindqvist', 'CAFE_ADMIN', TRUE, FALSE),
          ($1, 'staff@abccafe.se', $3, 'Erik Johansson', 'CAFE_STAFF', TRUE, FALSE)
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (email) DO UPDATE
+       SET cafe_id = EXCLUDED.cafe_id,
+           password_hash = EXCLUDED.password_hash,
+           is_active = TRUE,
+           must_change_password = FALSE`,
       [abcId, adminHash, staffHash]
     );
 
@@ -203,7 +207,11 @@ async function main() {
     await client.query(
       `INSERT INTO users (cafe_id, email, password_hash, full_name, role, is_active, must_change_password)
        VALUES ($1, 'admin@xyzcafe.se', $2, 'Sven Bergström', 'CAFE_ADMIN', TRUE, FALSE)
-       ON CONFLICT (email) DO NOTHING`,
+       ON CONFLICT (email) DO UPDATE
+       SET cafe_id = EXCLUDED.cafe_id,
+           password_hash = EXCLUDED.password_hash,
+           is_active = TRUE,
+           must_change_password = FALSE`,
       [xyzId, adminHash]
     );
 
