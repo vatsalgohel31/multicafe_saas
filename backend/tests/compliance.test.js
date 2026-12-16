@@ -101,10 +101,13 @@ describe('Swedish Compliance: VAT/Öre Math, DPA Gate, SKVFS POS & Cloudinary Is
         ],
       },
       order: {
-        create: async ({ data }) => ({
-          id: 'order-1',
-          ...data,
-          createdAt: new Date(),
+        createMany: async ({ data }) => ({
+          count: Array.isArray(data) ? data.length : 1,
+        }),
+      },
+      orderItem: {
+        createMany: async ({ data }) => ({
+          count: Array.isArray(data) ? data.length : 1,
         }),
       },
     });

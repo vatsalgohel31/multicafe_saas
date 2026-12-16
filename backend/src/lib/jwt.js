@@ -53,3 +53,13 @@ export function getRefreshCookieOptions() {
     ...(env.cookieDomain ? { domain: env.cookieDomain } : {}),
   };
 }
+
+export function getClearRefreshCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: env.isProd,
+    sameSite: env.isProd ? 'none' : 'lax',
+    path: '/api/auth',
+    ...(env.cookieDomain ? { domain: env.cookieDomain } : {}),
+  };
+}

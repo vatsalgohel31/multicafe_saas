@@ -41,7 +41,7 @@ export function createDynamicCors() {
   const staticOrigins = new Set(
     env.frontendOrigin
       .split(',')
-      .map((s) => s.trim())
+      .map((s) => s.trim().replace(/\/+$/, ''))
       .filter(Boolean)
   );
 
@@ -52,10 +52,11 @@ export function createDynamicCors() {
     origin: async (origin, callback) => {
       // Allow same-origin / server-to-server / curl without Origin header
       if (!origin) return callback(null, true);
-      if (staticOrigins.has(origin)) return callback(null, true);
+      const normalizedOrigin = origin.trim().replace(/\/+$/, '');
+      if (staticOrigins.has(normalizedOrigin)) return callback(null, true);
 
       try {
-        const url = new URL(origin);
+        const url = new URL(normalizedOrigin);
         const hostname = url.hostname.toLowerCase();
         const allowedDomains = await getAllowedCustomDomains();
         if (allowedDomains.has(hostname) && (url.protocol === 'https:' || !env.isProd)) {

@@ -4,6 +4,7 @@ import { env } from '../config/env.js';
 import { withTenantRls } from '../lib/prismaRls.js';
 import {
   generateOpaqueRefreshToken,
+  getClearRefreshCookieOptions,
   getRefreshCookieOptions,
   hashRefreshToken,
   REFRESH_COOKIE_NAME,
@@ -89,11 +90,6 @@ router.post('/login', loginLimiter, validate({ body: loginSchema }), async (req,
         },
       });
 
-      await tx.user.update({
-        where: { id: user.id },
-        data: { lastLoginAt: new Date() },
-      });
-
       return { user, rawToken };
     });
 
@@ -103,6 +99,14 @@ router.post('/login', loginLimiter, validate({ body: loginSchema }), async (req,
         message: 'Invalid email or password.',
       });
     }
+
+    // AUTH_LOGIN RLS on `users` is SELECT-only; update lastLoginAt under verified self-scoped SUPER_ADMIN
+    await withTenantRls({ role: 'SUPER_ADMIN' }, (tx) =>
+      tx.user.update({
+        where: { id: result.user.id },
+        data: { lastLoginAt: new Date() },
+      })
+    );
 
     const accessToken = signAccessToken(result.user);
     res.cookie(REFRESH_COOKIE_NAME, result.rawToken, getRefreshCookieOptions());
@@ -194,10 +198,7 @@ router.post('/refresh', async (req, res, next) => {
     });
 
     if (outcome.error) {
-      res.clearCookie(REFRESH_COOKIE_NAME, {
-        path: '/api/auth',
-        ...(env.cookieDomain ? { domain: env.cookieDomain } : {}),
-      });
+      res.clearCookie(REFRESH_COOKIE_NAME, getClearRefreshCookieOptions());
       return res.status(401).json({ error: outcome.error });
     }
 
@@ -226,10 +227,7 @@ router.post('/logout', async (req, res, next) => {
         });
       });
     }
-    res.clearCookie(REFRESH_COOKIE_NAME, {
-      path: '/api/auth',
-      ...(env.cookieDomain ? { domain: env.cookieDomain } : {}),
-    });
+    res.clearCookie(REFRESH_COOKIE_NAME, getClearRefreshCookieOptions());
     return res.json({ ok: true });
   } catch (err) {
     return next(err);
@@ -251,38 +249,33 @@ router.post(
         });
       }
 
-      const rlsRole = req.user.role;
-      const rlsCafeId = req.user.cafeId ?? null;
-
-      const updated = await withTenantRls({ role: 'AUTH_LOGIN' }, async (tx) => {
+      const verifiedUser = await withTenantRls({ role: 'AUTH_LOGIN' }, async (tx) => {
         const user = await tx.user.findUnique({
           where: { id: req.user.id },
-          include: {
-            cafe: {
-              select: {
-                id: true,
-                name: true,
-                slug: true,
-                status: true,
-                primaryColor: true,
-                secondaryColor: true,
-                enabledServices: true,
-                posIntegrationStatus: true,
-                posCertifiedSkvfs: true,
-              },
-            },
-          },
         });
         if (!user || !user.isActive) return { error: 'USER_NOT_FOUND' };
 
         const matches = await bcrypt.compare(currentPassword, user.passwordHash);
         if (!matches) return { error: 'INVALID_CURRENT_PASSWORD' };
+        return { user };
+      });
 
-        const passwordHash = await bcrypt.hash(newPassword, env.bcryptRounds);
-        const now = new Date();
+      if (verifiedUser.error === 'USER_NOT_FOUND') {
+        return res.status(404).json({ error: 'USER_NOT_FOUND' });
+      }
+      if (verifiedUser.error === 'INVALID_CURRENT_PASSWORD') {
+        return res.status(400).json({
+          error: 'INVALID_CURRENT_PASSWORD',
+          message: 'Current password is incorrect.',
+        });
+      }
 
+      const passwordHash = await bcrypt.hash(newPassword, env.bcryptRounds);
+      const now = new Date();
+
+      const updated = await withTenantRls({ role: 'SUPER_ADMIN' }, async (tx) => {
         const nextUser = await tx.user.update({
-          where: { id: user.id },
+          where: { id: verifiedUser.user.id },
           data: { passwordHash, mustChangePassword: false },
           include: {
             cafe: {
@@ -303,7 +296,7 @@ router.post(
 
         // Revoke all previous refresh sessions & issue a clean new one
         await tx.refreshToken.updateMany({
-          where: { userId: user.id, revokedAt: null },
+          where: { userId: nextUser.id, revokedAt: null },
           data: { revokedAt: now },
         });
 
@@ -311,25 +304,15 @@ router.post(
         const expiresAt = new Date(Date.now() + env.jwtRefreshTtlDays * 24 * 60 * 60 * 1000);
         await tx.refreshToken.create({
           data: {
-            userId: user.id,
+            userId: nextUser.id,
             tokenHash,
             expiresAt,
             userAgent: String(req.headers['user-agent'] || '').slice(0, 250) || null,
           },
         });
 
-        return { user: nextUser, rawToken, rlsRole, rlsCafeId };
+        return { user: nextUser, rawToken };
       });
-
-      if (updated.error === 'USER_NOT_FOUND') {
-        return res.status(404).json({ error: 'USER_NOT_FOUND' });
-      }
-      if (updated.error === 'INVALID_CURRENT_PASSWORD') {
-        return res.status(400).json({
-          error: 'INVALID_CURRENT_PASSWORD',
-          message: 'Current password is incorrect.',
-        });
-      }
 
       const accessToken = signAccessToken(updated.user);
       res.cookie(REFRESH_COOKIE_NAME, updated.rawToken, getRefreshCookieOptions());

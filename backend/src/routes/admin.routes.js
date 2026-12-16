@@ -59,6 +59,10 @@ const cafeAdminOnly = [
   requireRole(['CAFE_ADMIN']),
 ];
 
+async function appendAuditLog(tx, entry) {
+  return tx.auditLog.createMany({ data: [entry] });
+}
+
 function buildSubjectWhere(cafeId, identifier) {
   const trimmed = String(identifier).trim();
   if (trimmed.includes('@')) {
@@ -296,15 +300,13 @@ router.post(
           },
         });
 
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'MENU_ITEM_CREATED',
-            entityType: 'menu_items',
-            entityId: item.id,
-            metadata: { nameSv: item.nameSv, priceOre: item.priceOre },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'MENU_ITEM_CREATED',
+          entityType: 'menu_items',
+          entityId: item.id,
+          metadata: { nameSv: item.nameSv, priceOre: item.priceOre },
         });
 
         return item;
@@ -343,15 +345,13 @@ router.patch(
           data: req.body,
         });
 
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'MENU_ITEM_UPDATED',
-            entityType: 'menu_items',
-            entityId: item.id,
-            metadata: { beforePriceOre: existing.priceOre, afterPriceOre: item.priceOre },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'MENU_ITEM_UPDATED',
+          entityType: 'menu_items',
+          entityId: item.id,
+          metadata: { beforePriceOre: existing.priceOre, afterPriceOre: item.priceOre },
         });
 
         return { item, oldPublicId: existing.imagePublicId };
@@ -582,15 +582,13 @@ router.patch(
           },
         });
 
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'BOOKING_STATUS_CHANGED',
-            entityType: 'table_bookings',
-            entityId: updated.id,
-            metadata: { before: existing.status, after: updated.status },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'BOOKING_STATUS_CHANGED',
+          entityType: 'table_bookings',
+          entityId: updated.id,
+          metadata: { before: existing.status, after: updated.status },
         });
 
         return updated;
@@ -697,15 +695,13 @@ router.patch(
           where: { id: req.cafe.id },
           data: req.body,
         });
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'CAFE_SETTINGS_UPDATED',
-            entityType: 'cafes',
-            entityId: req.cafe.id,
-            metadata: { updatedFields: Object.keys(req.body) },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'CAFE_SETTINGS_UPDATED',
+          entityType: 'cafes',
+          entityId: req.cafe.id,
+          metadata: { updatedFields: Object.keys(req.body) },
         });
         return updated;
       });
@@ -779,15 +775,13 @@ router.post(
             createdAt: true,
           },
         });
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'STAFF_CREATED',
-            entityType: 'users',
-            entityId: created.id,
-            metadata: { role: created.role },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'STAFF_CREATED',
+          entityType: 'users',
+          entityId: created.id,
+          metadata: { role: created.role },
         });
         return created;
       });
@@ -979,17 +973,15 @@ router.post(
           },
         });
 
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'GDPR_ERASURE_EXECUTED',
-            entityType: 'gdpr_requests',
-            entityId: gdprLog.id,
-            metadata: {
-              bookingsDeleted: deletedBookings.count,
-              ordersAnonymized: anonymizedOrders.count,
-            },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'GDPR_ERASURE_EXECUTED',
+          entityType: 'gdpr_requests',
+          entityId: gdprLog.id,
+          metadata: {
+            bookingsDeleted: deletedBookings.count,
+            ordersAnonymized: anonymizedOrders.count,
           },
         });
 
@@ -1055,15 +1047,13 @@ router.patch(
           },
         });
 
-        await tx.auditLog.create({
-          data: {
-            cafeId: req.cafe.id,
-            actorUserId: req.user.id,
-            action: 'ORDER_STATUS_CHANGED',
-            entityType: 'orders',
-            entityId: updated.id,
-            metadata: { before: existing.status, after: updated.status },
-          },
+        await appendAuditLog(tx, {
+          cafeId: req.cafe.id,
+          actorUserId: req.user.id,
+          action: 'ORDER_STATUS_CHANGED',
+          entityType: 'orders',
+          entityId: updated.id,
+          metadata: { before: existing.status, after: updated.status },
         });
 
         return updated;

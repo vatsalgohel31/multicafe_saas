@@ -70,6 +70,7 @@ export function createMockPrisma(txHandlers = {}) {
       findFirst: vi.fn(async () => null),
       count: vi.fn(async () => 0),
       create: vi.fn(),
+      createMany: vi.fn(async ({ data }) => ({ count: Array.isArray(data) ? data.length : 1 })),
       update: vi.fn(),
       deleteMany: vi.fn(async () => ({ count: 0 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
@@ -78,8 +79,13 @@ export function createMockPrisma(txHandlers = {}) {
     order: {
       findMany: vi.fn(async () => []),
       create: vi.fn(),
+      createMany: vi.fn(async ({ data }) => ({ count: Array.isArray(data) ? data.length : 1 })),
       updateMany: vi.fn(async () => ({ count: 0 })),
       ...txHandlers.order,
+    },
+    orderItem: {
+      createMany: vi.fn(async ({ data }) => ({ count: Array.isArray(data) ? data.length : 1 })),
+      ...txHandlers.orderItem,
     },
     gdprRequest: {
       findMany: vi.fn(async () => []),
@@ -90,10 +96,12 @@ export function createMockPrisma(txHandlers = {}) {
     auditLog: {
       findMany: vi.fn(async () => []),
       create: vi.fn(async ({ data }) => ({ id: 'audit-1', ...data })),
+      createMany: vi.fn(async ({ data }) => ({ count: Array.isArray(data) ? data.length : 1 })),
       ...txHandlers.auditLog,
     },
     cookieConsentLog: {
       create: vi.fn(async ({ data }) => ({ id: 'cookie-1', recordedAt: new Date(), ...data })),
+      createMany: vi.fn(async ({ data }) => ({ count: Array.isArray(data) ? data.length : 1 })),
       ...txHandlers.cookieConsentLog,
     },
   };

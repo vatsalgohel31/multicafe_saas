@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { withTenantRls } from '../lib/prismaRls.js';
 import {
@@ -190,36 +191,41 @@ async function handleCreateBooking(req, res, next) {
 
     const bookingReference = generateBookingReference();
     const now = new Date();
+    const bookingId = crypto.randomUUID();
 
-    const booking = await withTenantRls({ role: 'PUBLIC', cafeId: req.cafe.id }, (tx) =>
-      tx.tableBooking.create({
-        data: {
-          cafeId: req.cafe.id,
-          bookingReference,
-          customerName,
-          customerPhone: normalizePhone(customerPhone),
-          customerEmail: customerEmail ? normalizeEmail(customerEmail) : null,
-          bookingDate: parsedDate,
-          timeSlot: parsedTime,
-          durationMinutes,
-          guestCount,
-          specialRequests: specialRequests || null,
-          status: 'PENDING',
-          privacyNoticeAccepted: true,
-          privacyNoticeVersion: req.cafe.privacyPolicyVersion || '1.0',
-          consentRecordedAt: now,
-        },
-        select: {
-          bookingReference: true,
-          status: true,
-          bookingDate: true,
-          timeSlot: true,
-          guestCount: true,
-          privacyNoticeVersion: true,
-          consentRecordedAt: true,
-        },
+    await withTenantRls({ role: 'PUBLIC', cafeId: req.cafe.id }, (tx) =>
+      tx.tableBooking.createMany({
+        data: [
+          {
+            id: bookingId,
+            cafeId: req.cafe.id,
+            bookingReference,
+            customerName,
+            customerPhone: normalizePhone(customerPhone),
+            customerEmail: customerEmail ? normalizeEmail(customerEmail) : null,
+            bookingDate: parsedDate,
+            timeSlot: parsedTime,
+            durationMinutes,
+            guestCount,
+            specialRequests: specialRequests || null,
+            status: 'PENDING',
+            privacyNoticeAccepted: true,
+            privacyNoticeVersion: req.cafe.privacyPolicyVersion || '1.0',
+            consentRecordedAt: now,
+          },
+        ],
       })
     );
+
+    const booking = {
+      bookingReference,
+      status: 'PENDING',
+      bookingDate: parsedDate,
+      timeSlot: parsedTime,
+      guestCount,
+      privacyNoticeVersion: req.cafe.privacyPolicyVersion || '1.0',
+      consentRecordedAt: now,
+    };
 
     return res.status(201).json({ booking });
   } catch (err) {
@@ -230,27 +236,37 @@ async function handleCreateBooking(req, res, next) {
 async function handleCookieConsent(req, res, next) {
   try {
     const { consentToken, essential, analytics, marketing, policyVersion } = req.body;
-    const record = await withTenantRls({ role: 'PUBLIC', cafeId: req.cafe.id }, (tx) =>
-      tx.cookieConsentLog.create({
-        data: {
-          cafeId: req.cafe.id,
-          consentToken,
-          essential: Boolean(essential),
-          analytics: Boolean(analytics),
-          marketing: Boolean(marketing),
-          policyVersion: policyVersion || req.cafe.privacyPolicyVersion || '1.0',
-        },
-        select: {
-          id: true,
-          essential: true,
-          analytics: true,
-          marketing: true,
-          policyVersion: true,
-          recordedAt: true,
-        },
+    const consentId = crypto.randomUUID();
+    const recordedAt = new Date();
+    const effectivePolicyVersion = policyVersion || req.cafe.privacyPolicyVersion || '1.0';
+
+    await withTenantRls({ role: 'PUBLIC', cafeId: req.cafe.id }, (tx) =>
+      tx.cookieConsentLog.createMany({
+        data: [
+          {
+            id: consentId,
+            cafeId: req.cafe.id,
+            consentToken,
+            essential: Boolean(essential),
+            analytics: Boolean(analytics),
+            marketing: Boolean(marketing),
+            policyVersion: effectivePolicyVersion,
+            recordedAt,
+          },
+        ],
       })
     );
-    return res.status(201).json({ consent: record });
+
+    return res.status(201).json({
+      consent: {
+        id: consentId,
+        essential: Boolean(essential),
+        analytics: Boolean(analytics),
+        marketing: Boolean(marketing),
+        policyVersion: effectivePolicyVersion,
+        recordedAt,
+      },
+    });
   } catch (err) {
     return next(err);
   }
@@ -322,60 +338,64 @@ async function handleCreateOrder(req, res, next) {
       const orderNumber = generateOrderNumber();
 
       const now = new Date();
+      const orderId = crypto.randomUUID();
       const posOrderId = `${req.cafe.posProvider}-${orderNumber}`;
       const posReceiptNumber = `SE-KV-${Date.now().toString().slice(-8)}`;
       const posControlUnitId = `SKV-CU-${req.cafe.posMerchantRef || 'CERT01'}`;
 
-      const created = await tx.order.create({
-        data: {
-          cafeId: req.cafe.id,
-          tableId: resolvedTable?.id ?? null,
-          orderNumber,
-          customerName: customerName || null,
-          customerPhone: customerPhone ? normalizePhone(customerPhone) : null,
-          customerEmail: customerEmail ? normalizeEmail(customerEmail) : null,
-          subtotalOre: totals.subtotalOre,
-          vatTotalOre: totals.vatTotalOre,
-          totalOre: totals.totalOre,
-          currency: 'SEK',
-          status: 'PAID',
-          paymentMethod,
-          posOrderId,
-          posReceiptNumber,
-          posControlUnitId,
-          posSyncedAt: now,
-          items: {
-            create: orderLines.map((line) => ({
-              cafeId: req.cafe.id,
-              menuItemId: line.menuItemId,
-              itemNameSnapshot: line.itemNameSnapshot,
-              unitPriceOre: line.unitPriceOre,
-              vatRateBps: line.vatRateBps,
-              quantity: line.quantity,
-              lineTotalOre: line.lineTotalOre,
-              notes: line.notes,
-            })),
+      await tx.order.createMany({
+        data: [
+          {
+            id: orderId,
+            cafeId: req.cafe.id,
+            tableId: resolvedTable?.id ?? null,
+            orderNumber,
+            customerName: customerName || null,
+            customerPhone: customerPhone ? normalizePhone(customerPhone) : null,
+            customerEmail: customerEmail ? normalizeEmail(customerEmail) : null,
+            subtotalOre: totals.subtotalOre,
+            vatTotalOre: totals.vatTotalOre,
+            totalOre: totals.totalOre,
+            currency: 'SEK',
+            status: 'PAID',
+            paymentMethod,
+            posOrderId,
+            posReceiptNumber,
+            posControlUnitId,
+            posSyncedAt: now,
           },
-        },
-        select: {
-          id: true,
-          orderNumber: true,
-          subtotalOre: true,
-          vatTotalOre: true,
-          totalOre: true,
-          currency: true,
-          status: true,
-          paymentMethod: true,
-          posOrderId: true,
-          posReceiptNumber: true,
-          posControlUnitId: true,
-          posSyncedAt: true,
-          createdAt: true,
-        },
+        ],
+      });
+
+      await tx.orderItem.createMany({
+        data: orderLines.map((line) => ({
+          id: crypto.randomUUID(),
+          cafeId: req.cafe.id,
+          orderId,
+          menuItemId: line.menuItemId,
+          itemNameSnapshot: line.itemNameSnapshot,
+          unitPriceOre: line.unitPriceOre,
+          vatRateBps: line.vatRateBps,
+          quantity: line.quantity,
+          lineTotalOre: line.lineTotalOre,
+          notes: line.notes,
+        })),
       });
 
       return {
-        ...created,
+        id: orderId,
+        orderNumber,
+        subtotalOre: totals.subtotalOre,
+        vatTotalOre: totals.vatTotalOre,
+        totalOre: totals.totalOre,
+        currency: 'SEK',
+        status: 'PAID',
+        paymentMethod,
+        posOrderId,
+        posReceiptNumber,
+        posControlUnitId,
+        posSyncedAt: now,
+        createdAt: now,
         tableNumber: resolvedTable?.tableNumber || null,
         customerName: customerName || null,
         customerEmail: customerEmail ? normalizeEmail(customerEmail) : null,

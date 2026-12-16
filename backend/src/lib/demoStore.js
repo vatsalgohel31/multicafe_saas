@@ -1090,6 +1090,20 @@ export function createDemoPrismaClient() {
           db.tableBookings.push(created);
           return select ? pickFields(created, select) : clone(created);
         },
+        createMany: async ({ data }) => {
+          const items = Array.isArray(data) ? data : [data];
+          for (const row of items) {
+            db.tableBookings.push({
+              id: uuid(),
+              tableId: null,
+              gdprAnonymizedAt: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              ...clone(row),
+            });
+          }
+          return { count: items.length };
+        },
         update: async ({ where, data }) => {
           const idx = db.tableBookings.findIndex((b) => b.id === where.id);
           if (idx === -1) return null;
@@ -1176,6 +1190,22 @@ export function createDemoPrismaClient() {
           }
           return select ? pickFields(created, select) : clone(created);
         },
+        createMany: async ({ data }) => {
+          const items = Array.isArray(data) ? data : [data];
+          for (const row of items) {
+            db.orders.push({
+              id: uuid(),
+              tableId: null,
+              paymentProviderRef: null,
+              posReceiptUrl: null,
+              gdprAnonymizedAt: null,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              ...clone(row),
+            });
+          }
+          return { count: items.length };
+        },
         updateMany: async ({ where, data }) => {
           let count = 0;
           db.orders = db.orders.map((o) => {
@@ -1186,6 +1216,19 @@ export function createDemoPrismaClient() {
             return o;
           });
           return { count };
+        },
+      },
+      orderItem: {
+        createMany: async ({ data }) => {
+          const items = Array.isArray(data) ? data : [data];
+          for (const line of items) {
+            db.orderItems.push({
+              id: uuid(),
+              createdAt: new Date(),
+              ...clone(line),
+            });
+          }
+          return { count: items.length };
         },
       },
       gdprRequest: {
@@ -1233,12 +1276,26 @@ export function createDemoPrismaClient() {
           db.auditLogs.push(created);
           return clone(created);
         },
+        createMany: async ({ data }) => {
+          const items = Array.isArray(data) ? data : [data];
+          for (const entry of items) {
+            db.auditLogs.push({ id: uuid(), metadata: {}, createdAt: new Date(), ...clone(entry) });
+          }
+          return { count: items.length };
+        },
       },
       cookieConsentLog: {
         create: async ({ data, select }) => {
           const created = { id: uuid(), recordedAt: new Date(), ...clone(data) };
           db.cookieConsentLogs.push(created);
           return select ? pickFields(created, select) : clone(created);
+        },
+        createMany: async ({ data }) => {
+          const items = Array.isArray(data) ? data : [data];
+          for (const row of items) {
+            db.cookieConsentLogs.push({ id: uuid(), recordedAt: new Date(), ...clone(row) });
+          }
+          return { count: items.length };
         },
       },
     };

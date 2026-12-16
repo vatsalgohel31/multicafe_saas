@@ -30,7 +30,7 @@ export const env = {
   jwtAccessTtl: process.env.JWT_ACCESS_TTL || '15m',
   jwtRefreshTtlDays: Number(process.env.JWT_REFRESH_TTL_DAYS || 7),
   bcryptRounds: Math.max(10, Number(process.env.BCRYPT_ROUNDS || 12)),
-  cookieDomain: process.env.COOKIE_DOMAIN || undefined,
+  cookieDomain: process.env.COOKIE_DOMAIN?.trim() || undefined,
   frontendOrigin: process.env.FRONTEND_ORIGIN || 'http://localhost:5173',
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
