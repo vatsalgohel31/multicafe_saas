@@ -1,0 +1,799 @@
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import {
+  createInitialPlatformState,
+  createStarterMenuForNewCafe,
+  createStarterTablesForNewCafe,
+} from '../data/demoData.js';
+import { slugifyTenantId } from '../lib/currency.js';
+
+const STATE_STORAGE_KEY = 'cafehub_platform_state_v1';
+const SESSION_STORAGE_KEY = 'cafehub_session_v1';
+const CHANNEL_NAME = 'cafehub_platform_sync_v1';
+
+const CafePlatformContext = createContext(null);
+
+function readStoredState() {
+  try {
+    const raw = window.localStorage.getItem(STATE_STORAGE_KEY);
+    if (!raw) {
+      const seeded = createInitialPlatformState();
+      window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    const parsed = JSON.parse(raw);
+    if (!parsed || parsed.version !== 1 || !Array.isArray(parsed.cafes) || parsed.cafes.length === 0) {
+      const seeded = createInitialPlatformState();
+      window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(seeded));
+      return seeded;
+    }
+    return parsed;
+  } catch {
+    return createInitialPlatformState();
+  }
+}
+
+function readStoredSession() {
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && parsed.role ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function generateTxnId(method) {
+  const randomDigits = Math.floor(100000 + Math.random() * 899999);
+  if (method === 'UPI') return `UPI-${randomDigits}`;
+  if (method === 'Card') return `CRD-${randomDigits}`;
+  return `CSH-${randomDigits}`;
+}
+
+export function CafePlatformProvider({ children }) {
+  const [state, setState] = useState(readStoredState);
+  const [session, setSession] = useState(readStoredSession);
+
+  const broadcastSync = useCallback((type) => {
+    try {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const ch = new BroadcastChannel(CHANNEL_NAME);
+        ch.postMessage({ type, at: Date.now() });
+        ch.close();
+      }
+    } catch {
+      // Ignore if BroadcastChannel is unavailable
+    }
+  }, []);
+
+  const commitState = useCallback(
+    (updater) => {
+      setState((prev) => {
+        const next = typeof updater === 'function' ? updater(prev) : updater;
+        try {
+          window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(next));
+          broadcastSync('STATE_UPDATED');
+        } catch {
+          // Ignore storage quota issues
+        }
+        return next;
+      });
+    },
+    [broadcastSync]
+  );
+
+  const commitSession = useCallback(
+    (nextSession) => {
+      setSession(nextSession);
+      try {
+        if (nextSession) {
+          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+        } else {
+          window.localStorage.removeItem(SESSION_STORAGE_KEY);
+        }
+        broadcastSync('SESSION_UPDATED');
+      } catch {
+        // Ignore storage errors
+      }
+    },
+    [broadcastSync]
+  );
+
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key === STATE_STORAGE_KEY) {
+        setState(readStoredState());
+      } else if (event.key === SESSION_STORAGE_KEY) {
+        setSession(readStoredSession());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+
+    let channel = null;
+    if (typeof BroadcastChannel !== 'undefined') {
+      channel = new BroadcastChannel(CHANNEL_NAME);
+      channel.onmessage = (msg) => {
+        if (msg?.data?.type === 'STATE_UPDATED') setState(readStoredState());
+        if (msg?.data?.type === 'SESSION_UPDATED') setSession(readStoredSession());
+      };
+    }
+
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      channel?.close();
+    };
+  }, []);
+
+  const loginSuperAdmin = useCallback(
+    (email, password) => {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!normalizedEmail || !password) {
+        return { ok: false, error: 'Please enter both your email address and password.' };
+      }
+      if (
+        normalizedEmail !== state.superAdmin.email.toLowerCase() ||
+        password !== state.superAdmin.password
+      ) {
+        return { ok: false, error: 'Incorrect Super Admin email or password.' };
+      }
+      const nextSession = {
+        role: 'SUPER_ADMIN',
+        name: state.superAdmin.name,
+        email: state.superAdmin.email,
+        tenantId: null,
+        impersonatedTenantId: null,
+        loggedInAt: new Date().toISOString(),
+      };
+      commitSession(nextSession);
+      return { ok: true, session: nextSession, redirectTo: '/superadmin/dashboard' };
+    },
+    [state.superAdmin, commitSession]
+  );
+
+  const loginCafeAdmin = useCallback(
+    (tenantId, email, password) => {
+      const cleanTenant = String(tenantId || '').trim().toLowerCase();
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!cleanTenant) {
+        return { ok: false, error: 'Please choose or enter a Cafe Tenant ID.' };
+      }
+      if (!normalizedEmail || !password) {
+        return { ok: false, error: 'Please enter your manager email and password.' };
+      }
+      const cafe = state.cafes.find(
+        (c) => c.tenantId.toLowerCase() === cleanTenant || c.id.toLowerCase() === cleanTenant
+      );
+      if (!cafe) {
+        return { ok: false, error: `No registered cafe found with ID "${cleanTenant}".` };
+      }
+      if (cafe.status === 'Suspended') {
+        return {
+          ok: false,
+          error: `${cafe.name} is currently suspended. Please contact the platform administrator.`,
+        };
+      }
+      if (normalizedEmail !== cafe.adminEmail.toLowerCase() || password !== cafe.adminPassword) {
+        return { ok: false, error: 'Incorrect manager email or password for this cafe.' };
+      }
+      const nextSession = {
+        role: 'CAFE_ADMIN',
+        name: cafe.adminName,
+        email: cafe.adminEmail,
+        tenantId: cafe.tenantId,
+        impersonatedTenantId: null,
+        loggedInAt: new Date().toISOString(),
+      };
+      commitSession(nextSession);
+      return { ok: true, session: nextSession, redirectTo: `/cafe/${cafe.tenantId}/dashboard` };
+    },
+    [state.cafes, commitSession]
+  );
+
+  const loginCafeStaff = useCallback(
+    (tenantId, email, password) => {
+      const cleanTenant = String(tenantId || '').trim().toLowerCase();
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      if (!cleanTenant) {
+        return { ok: false, error: 'Please select a cafe first.' };
+      }
+      if (!normalizedEmail || !password) {
+        return { ok: false, error: 'Please enter your staff email and password.' };
+      }
+      const cafe = state.cafes.find(
+        (c) => c.tenantId.toLowerCase() === cleanTenant || c.id.toLowerCase() === cleanTenant
+      );
+      if (!cafe) {
+        return { ok: false, error: `No registered cafe found with ID "${cleanTenant}".` };
+      }
+      if (cafe.status === 'Suspended') {
+        return { ok: false, error: `${cafe.name} is currently suspended.` };
+      }
+      const staffList = state.staffByCafe[cafe.id] || [];
+      const member = staffList.find((s) => s.email.toLowerCase() === normalizedEmail);
+      if (!member || member.password !== password) {
+        return { ok: false, error: 'Incorrect staff email or password for this cafe.' };
+      }
+      if (member.active === false) {
+        return { ok: false, error: 'This staff account is currently inactive.' };
+      }
+      const nextSession = {
+        role: 'CAFE_STAFF',
+        staffId: member.id,
+        staffRoleTitle: member.role,
+        name: member.name,
+        email: member.email,
+        assignedTables: member.assignedTables || [],
+        tenantId: cafe.tenantId,
+        impersonatedTenantId: null,
+        loggedInAt: new Date().toISOString(),
+      };
+      commitSession(nextSession);
+      return { ok: true, session: nextSession, redirectTo: `/cafe/${cafe.tenantId}/staff` };
+    },
+    [state.cafes, state.staffByCafe, commitSession]
+  );
+
+  const logout = useCallback(() => {
+    commitSession(null);
+  }, [commitSession]);
+
+  const impersonateCafe = useCallback(
+    (tenantId) => {
+      if (!session || session.role !== 'SUPER_ADMIN') return;
+      commitSession({
+        ...session,
+        impersonatedTenantId: tenantId,
+      });
+    },
+    [session, commitSession]
+  );
+
+  const exitImpersonation = useCallback(() => {
+    if (!session || session.role !== 'SUPER_ADMIN') return;
+    commitSession({
+      ...session,
+      impersonatedTenantId: null,
+    });
+  }, [session, commitSession]);
+
+  const createCafe = useCallback(
+    (payload) => {
+      const cleanName = String(payload.name || '').trim();
+      const baseSlug = slugifyTenantId(payload.tenantId || cleanName);
+      if (!cleanName || !baseSlug) {
+        return { ok: false, error: 'Cafe Name and Tenant ID are required.' };
+      }
+      if (state.cafes.some((c) => c.tenantId === baseSlug)) {
+        return { ok: false, error: `Tenant ID "${baseSlug}" already exists. Choose another.` };
+      }
+      const starterStaff = [
+        {
+          id: `${baseSlug}-staff-1`,
+          name: payload.starterStaffName?.trim() || 'Floor Waiter',
+          email: payload.starterStaffEmail?.trim() || `waiter@${baseSlug.replace(/-/g, '')}.com`,
+          password: payload.starterStaffPassword || 'staff123',
+          role: 'Waiter',
+          assignedTables: [1, 2, 3, 4],
+          active: true,
+        },
+        {
+          id: `${baseSlug}-staff-2`,
+          name: 'Counter Cashier',
+          email: `cashier@${baseSlug.replace(/-/g, '')}.com`,
+          password: 'staff123',
+          role: 'Cashier',
+          assignedTables: [5, 6, 7, 8],
+          active: true,
+        },
+      ];
+      const newCafe = {
+        id: baseSlug,
+        tenantId: baseSlug,
+        name: cleanName,
+        city: String(payload.city || '').trim() || 'India',
+        address: String(payload.address || '').trim() || `Main High Street, ${payload.city || 'India'}`,
+        phone: String(payload.phone || '').trim() || '+91 98000 12000',
+        tagline:
+          String(payload.tagline || '').trim() ||
+          'Handcrafted coffees, warm baked treats, and welcoming table hospitality.',
+        story:
+          String(payload.story || '').trim() ||
+          `${cleanName} brings freshly roasted Indian coffee, spiced artisanal chai, and freshly made snacks together in a warm neighborhood space.`,
+        openingHours: payload.openingHours || 'Mon–Sun · 8:00 AM to 11:00 PM',
+        plan: payload.plan || 'Pro',
+        status: payload.status || 'Active',
+        monthlyRevenueBase: Number(payload.monthlyRevenueBase) || 95000,
+        adminName: String(payload.adminName || '').trim() || `${cleanName} Manager`,
+        adminEmail: String(payload.adminEmail || '').trim(),
+        adminPassword: payload.adminPassword || 'cafe123',
+        accentPrimary: '#3B2314',
+        accentGold: '#C87A28',
+        createdAt: new Date().toISOString(),
+      };
+
+      const starterMenu = createStarterMenuForNewCafe(baseSlug, cleanName);
+      const starterTables = createStarterTablesForNewCafe(
+        baseSlug,
+        starterStaff.map((s) => s.id)
+      );
+
+      commitState((prev) => ({
+        ...prev,
+        cafes: [newCafe, ...prev.cafes],
+        menuByCafe: { ...prev.menuByCafe, [baseSlug]: starterMenu },
+        tablesByCafe: { ...prev.tablesByCafe, [baseSlug]: starterTables },
+        staffByCafe: { ...prev.staffByCafe, [baseSlug]: starterStaff },
+        ordersByCafe: { ...prev.ordersByCafe, [baseSlug]: [] },
+        bookingsByCafe: { ...prev.bookingsByCafe, [baseSlug]: [] },
+        paymentsByCafe: { ...prev.paymentsByCafe, [baseSlug]: [] },
+      }));
+
+      return { ok: true, cafe: newCafe };
+    },
+    [state.cafes, commitState]
+  );
+
+  const updateCafe = useCallback(
+    (tenantId, updates) => {
+      commitState((prev) => ({
+        ...prev,
+        cafes: prev.cafes.map((cafe) =>
+          cafe.tenantId === tenantId ? { ...cafe, ...updates } : cafe
+        ),
+      }));
+    },
+    [commitState]
+  );
+
+  const toggleCafeStatus = useCallback(
+    (tenantId) => {
+      commitState((prev) => ({
+        ...prev,
+        cafes: prev.cafes.map((cafe) => {
+          if (cafe.tenantId !== tenantId) return cafe;
+          const nextStatus = cafe.status === 'Active' ? 'Suspended' : 'Active';
+          return { ...cafe, status: nextStatus };
+        }),
+      }));
+    },
+    [commitState]
+  );
+
+  const upsertMenuItem = useCallback(
+    (tenantId, item) => {
+      commitState((prev) => {
+        const list = prev.menuByCafe[tenantId] || [];
+        const exists = Boolean(item.id && list.some((m) => m.id === item.id));
+        const nextItem = exists
+          ? { ...list.find((m) => m.id === item.id), ...item, price: Number(item.price) }
+          : {
+              ...item,
+              id: `${tenantId}-item-${Date.now()}`,
+              itemCode: item.itemCode || `${tenantId.slice(0, 2).toUpperCase()}-${list.length + 101}`,
+              price: Number(item.price),
+              available: item.available ?? true,
+              featured: item.featured ?? false,
+              prepTimeMins: Number(item.prepTimeMins) || 6,
+            };
+        return {
+          ...prev,
+          menuByCafe: {
+            ...prev.menuByCafe,
+            [tenantId]: exists
+              ? list.map((m) => (m.id === item.id ? nextItem : m))
+              : [nextItem, ...list],
+          },
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const deleteMenuItem = useCallback(
+    (tenantId, itemId) => {
+      commitState((prev) => ({
+        ...prev,
+        menuByCafe: {
+          ...prev.menuByCafe,
+          [tenantId]: (prev.menuByCafe[tenantId] || []).filter((m) => m.id !== itemId),
+        },
+      }));
+    },
+    [commitState]
+  );
+
+  const toggleMenuItemAvailability = useCallback(
+    (tenantId, itemId) => {
+      commitState((prev) => ({
+        ...prev,
+        menuByCafe: {
+          ...prev.menuByCafe,
+          [tenantId]: (prev.menuByCafe[tenantId] || []).map((m) =>
+            m.id === itemId ? { ...m, available: !m.available } : m
+          ),
+        },
+      }));
+    },
+    [commitState]
+  );
+
+  const upsertStaff = useCallback(
+    (tenantId, staffData) => {
+      commitState((prev) => {
+        const list = prev.staffByCafe[tenantId] || [];
+        const exists = Boolean(staffData.id && list.some((s) => s.id === staffData.id));
+        const nextMember = exists
+          ? { ...list.find((s) => s.id === staffData.id), ...staffData }
+          : {
+              ...staffData,
+              id: `${tenantId}-staff-${Date.now()}`,
+              active: staffData.active ?? true,
+              assignedTables: staffData.assignedTables || [1, 2],
+            };
+        return {
+          ...prev,
+          staffByCafe: {
+            ...prev.staffByCafe,
+            [tenantId]: exists
+              ? list.map((s) => (s.id === staffData.id ? nextMember : s))
+              : [...list, nextMember],
+          },
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const deleteStaff = useCallback(
+    (tenantId, staffId) => {
+      commitState((prev) => ({
+        ...prev,
+        staffByCafe: {
+          ...prev.staffByCafe,
+          [tenantId]: (prev.staffByCafe[tenantId] || []).filter((s) => s.id !== staffId),
+        },
+      }));
+    },
+    [commitState]
+  );
+
+  const updateTableStatus = useCallback(
+    (tenantId, tableNumber, status) => {
+      commitState((prev) => ({
+        ...prev,
+        tablesByCafe: {
+          ...prev.tablesByCafe,
+          [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
+            t.number === Number(tableNumber) ? { ...t, status } : t
+          ),
+        },
+      }));
+    },
+    [commitState]
+  );
+
+  const placeOrder = useCallback(
+    ({
+      tenantId,
+      tableNumber = 0,
+      items = [],
+      customerName = 'Guest',
+      notes = '',
+      source = 'Counter Order',
+      waiterName = 'Counter Staff',
+      payNow = false,
+      paymentMethod = 'UPI',
+      collectedBy = 'Counter Cashier',
+    }) => {
+      const normalizedTableNum = Number(tableNumber) || 0;
+      const subtotal = items.reduce((sum, item) => sum + Number(item.price) * Number(item.quantity), 0);
+      const tax = Math.round(subtotal * 0.05);
+      const total = subtotal + tax;
+      const nowIso = new Date().toISOString();
+      const orderId = `${tenantId}-ord-${Date.now()}`;
+      const orderNumber = `${tenantId.slice(0, 2).toUpperCase()}-${Math.floor(1100 + Math.random() * 8800)}`;
+      const tableLabel = normalizedTableNum > 0 ? `Table ${normalizedTableNum}` : 'Billing Counter';
+
+      const newOrder = {
+        id: orderId,
+        orderNumber,
+        cafeId: tenantId,
+        tableNumber: normalizedTableNum,
+        tableLabel,
+        source,
+        customerName: String(customerName || '').trim() || (normalizedTableNum ? `Table ${normalizedTableNum} Guest` : 'Walk-in Guest'),
+        notes: String(notes || '').trim(),
+        status: payNow && source === 'Counter Order' ? 'Served' : 'New Order',
+        paymentStatus: payNow ? 'Paid' : 'Unpaid',
+        paymentMethod: payNow ? paymentMethod : null,
+        waiterName,
+        items: items.map((item) => ({
+          menuItemId: item.menuItemId || item.id,
+          itemCode: item.itemCode || '',
+          name: item.name,
+          price: Number(item.price),
+          quantity: Number(item.quantity),
+        })),
+        subtotal,
+        tax,
+        total,
+        createdAt: nowIso,
+      };
+
+      let newPayment = null;
+      if (payNow) {
+        newPayment = {
+          id: `${tenantId}-pay-${Date.now()}`,
+          receiptNumber: `RCP-${tenantId.slice(0, 2).toUpperCase()}-${Math.floor(202700 + Math.random() * 79000)}`,
+          transactionId: generateTxnId(paymentMethod),
+          cafeId: tenantId,
+          orderId,
+          orderNumber,
+          tableLabel,
+          customerName: newOrder.customerName,
+          amount: total,
+          subtotal,
+          tax,
+          method: paymentMethod,
+          collectedBy,
+          items: newOrder.items,
+          paidAt: nowIso,
+        };
+      }
+
+      commitState((prev) => ({
+        ...prev,
+        ordersByCafe: {
+          ...prev.ordersByCafe,
+          [tenantId]: [newOrder, ...(prev.ordersByCafe[tenantId] || [])],
+        },
+        paymentsByCafe: newPayment
+          ? {
+              ...prev.paymentsByCafe,
+              [tenantId]: [newPayment, ...(prev.paymentsByCafe[tenantId] || [])],
+            }
+          : prev.paymentsByCafe,
+        tablesByCafe:
+          normalizedTableNum > 0
+            ? {
+                ...prev.tablesByCafe,
+                [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
+                  t.number === normalizedTableNum ? { ...t, status: 'Occupied' } : t
+                ),
+              }
+            : prev.tablesByCafe,
+      }));
+
+      return { order: newOrder, payment: newPayment };
+    },
+    [commitState]
+  );
+
+  const updateOrderStatus = useCallback(
+    (tenantId, orderId, nextStatus) => {
+      commitState((prev) => ({
+        ...prev,
+        ordersByCafe: {
+          ...prev.ordersByCafe,
+          [tenantId]: (prev.ordersByCafe[tenantId] || []).map((ord) =>
+            ord.id === orderId ? { ...ord, status: nextStatus } : ord
+          ),
+        },
+      }));
+    },
+    [commitState]
+  );
+
+  const recordOrderPayment = useCallback(
+    (tenantId, orderId, method = 'UPI', collectedBy = 'Counter Cashier', freeTable = false) => {
+      let generatedPayment = null;
+      commitState((prev) => {
+        const orders = prev.ordersByCafe[tenantId] || [];
+        const target = orders.find((o) => o.id === orderId);
+        if (!target || target.paymentStatus === 'Paid') return prev;
+
+        const paidAt = new Date().toISOString();
+        generatedPayment = {
+          id: `${tenantId}-pay-${Date.now()}`,
+          receiptNumber: `RCP-${tenantId.slice(0, 2).toUpperCase()}-${Math.floor(202700 + Math.random() * 79000)}`,
+          transactionId: generateTxnId(method),
+          cafeId: tenantId,
+          orderId: target.id,
+          orderNumber: target.orderNumber,
+          tableLabel: target.tableLabel,
+          customerName: target.customerName,
+          amount: target.total,
+          subtotal: target.subtotal,
+          tax: target.tax,
+          method,
+          collectedBy,
+          items: target.items,
+          paidAt,
+        };
+
+        return {
+          ...prev,
+          ordersByCafe: {
+            ...prev.ordersByCafe,
+            [tenantId]: orders.map((o) =>
+              o.id === orderId
+                ? {
+                    ...o,
+                    paymentStatus: 'Paid',
+                    paymentMethod: method,
+                    status: o.status === 'New Order' ? 'Served' : o.status,
+                  }
+                : o
+            ),
+          },
+          paymentsByCafe: {
+            ...prev.paymentsByCafe,
+            [tenantId]: [generatedPayment, ...(prev.paymentsByCafe[tenantId] || [])],
+          },
+          tablesByCafe:
+            freeTable && target.tableNumber > 0
+              ? {
+                  ...prev.tablesByCafe,
+                  [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
+                    t.number === target.tableNumber ? { ...t, status: 'Available' } : t
+                  ),
+                }
+              : prev.tablesByCafe,
+        };
+      });
+      return generatedPayment;
+    },
+    [commitState]
+  );
+
+  const createBooking = useCallback(
+    (tenantId, bookingData) => {
+      const preferredTable = Number(bookingData.preferredTable) || null;
+      const newBooking = {
+        id: `${tenantId}-bkg-${Date.now()}`,
+        bookingCode: `BK-${tenantId.slice(0, 2).toUpperCase()}-${Math.floor(500 + Math.random() * 499)}`,
+        cafeId: tenantId,
+        customerName: String(bookingData.customerName || '').trim(),
+        phone: String(bookingData.phone || '').trim(),
+        email: String(bookingData.email || '').trim(),
+        date: bookingData.date,
+        timeSlot: bookingData.timeSlot,
+        guests: Number(bookingData.guests) || 2,
+        preferredTable,
+        notes: String(bookingData.notes || '').trim(),
+        status: 'Confirmed',
+        createdAt: new Date().toISOString(),
+      };
+
+      const todayStr = new Date().toISOString().slice(0, 10);
+
+      commitState((prev) => ({
+        ...prev,
+        bookingsByCafe: {
+          ...prev.bookingsByCafe,
+          [tenantId]: [newBooking, ...(prev.bookingsByCafe[tenantId] || [])],
+        },
+        tablesByCafe:
+          preferredTable && bookingData.date === todayStr
+            ? {
+                ...prev.tablesByCafe,
+                [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
+                  t.number === preferredTable && t.status === 'Available'
+                    ? { ...t, status: 'Reserved' }
+                    : t
+                ),
+              }
+            : prev.tablesByCafe,
+      }));
+
+      return newBooking;
+    },
+    [commitState]
+  );
+
+  const updateBookingStatus = useCallback(
+    (tenantId, bookingId, status) => {
+      commitState((prev) => {
+        const list = prev.bookingsByCafe[tenantId] || [];
+        const target = list.find((b) => b.id === bookingId);
+        let nextTables = prev.tablesByCafe[tenantId] || [];
+
+        if (target?.preferredTable) {
+          if (status === 'Seated') {
+            nextTables = nextTables.map((t) =>
+              t.number === target.preferredTable ? { ...t, status: 'Occupied' } : t
+            );
+          } else if (status === 'Cancelled' || status === 'Completed') {
+            nextTables = nextTables.map((t) =>
+              t.number === target.preferredTable && t.status === 'Reserved'
+                ? { ...t, status: 'Available' }
+                : t
+            );
+          }
+        }
+
+        return {
+          ...prev,
+          bookingsByCafe: {
+            ...prev.bookingsByCafe,
+            [tenantId]: list.map((b) => (b.id === bookingId ? { ...b, status } : b)),
+          },
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [tenantId]: nextTables,
+          },
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const resetDemoData = useCallback(() => {
+    const fresh = createInitialPlatformState();
+    commitState(fresh);
+    commitSession(null);
+  }, [commitState, commitSession]);
+
+  const value = useMemo(
+    () => ({
+      state,
+      session,
+      loginSuperAdmin,
+      loginCafeAdmin,
+      loginCafeStaff,
+      logout,
+      impersonateCafe,
+      exitImpersonation,
+      createCafe,
+      updateCafe,
+      toggleCafeStatus,
+      upsertMenuItem,
+      deleteMenuItem,
+      toggleMenuItemAvailability,
+      upsertStaff,
+      deleteStaff,
+      updateTableStatus,
+      placeOrder,
+      updateOrderStatus,
+      recordOrderPayment,
+      createBooking,
+      updateBookingStatus,
+      resetDemoData,
+    }),
+    [
+      state,
+      session,
+      loginSuperAdmin,
+      loginCafeAdmin,
+      loginCafeStaff,
+      logout,
+      impersonateCafe,
+      exitImpersonation,
+      createCafe,
+      updateCafe,
+      toggleCafeStatus,
+      upsertMenuItem,
+      deleteMenuItem,
+      toggleMenuItemAvailability,
+      upsertStaff,
+      deleteStaff,
+      updateTableStatus,
+      placeOrder,
+      updateOrderStatus,
+      recordOrderPayment,
+      createBooking,
+      updateBookingStatus,
+      resetDemoData,
+    ]
+  );
+
+  return <CafePlatformContext.Provider value={value}>{children}</CafePlatformContext.Provider>;
+}
+
+export function useCafePlatform() {
+  const ctx = useContext(CafePlatformContext);
+  if (!ctx) {
+    throw new Error('useCafePlatform must be used within CafePlatformProvider');
+  }
+  return ctx;
+}
