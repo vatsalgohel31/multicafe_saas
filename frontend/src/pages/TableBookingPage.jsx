@@ -28,11 +28,11 @@ export function TableBookingPage() {
 
   if (!cafe) {
     return (
-      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <p className="font-display text-2xl font-bold text-[#3B2314]">Cafe Not Found</p>
-        <Link to="/" className="rounded-xl bg-[#3B2314] px-4 py-2 text-sm font-semibold text-white">
-          Return Home
-        </Link>
+      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="font-display text-2xl font-bold text-[#3B2314]">Cafe Reservations Unavailable</p>
+        <p className="text-sm text-slate-600">
+          Please use a valid cafe booking link.
+        </p>
       </div>
     );
   }

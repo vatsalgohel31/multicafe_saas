@@ -86,7 +86,7 @@ export function StaffDashboardPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            {(session.role === 'CAFE_ADMIN' || session.role === 'SUPER_ADMIN') && (
+            {session.role === 'CAFE_ADMIN' && (
               <Link
                 to={`/cafe/${tenantId}/dashboard`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"

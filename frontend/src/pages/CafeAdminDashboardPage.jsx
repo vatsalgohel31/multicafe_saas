@@ -164,12 +164,12 @@ export function CafeAdminDashboardPage() {
     return (
       <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-4">
         <p className="font-display text-2xl font-bold text-[#3B2314]">Cafe Not Found</p>
-        <p className="text-sm text-slate-600">No cafe matched Tenant ID "{tenantId}".</p>
+        <p className="text-sm text-slate-600">No cafe matched Tenant ID &quot;{tenantId}&quot;.</p>
         <Link
-          to={session.role === 'SUPER_ADMIN' ? '/superadmin/dashboard' : '/'}
+          to="/"
           className="rounded-xl bg-[#3B2314] px-4 py-2 text-sm font-semibold text-white"
         >
-          Back to Portal
+          Back to Login
         </Link>
       </div>
     );
@@ -282,8 +282,8 @@ export function CafeAdminDashboardPage() {
 
   return (
     <div className="min-h-screen bg-[#FAF6F1] text-slate-900 flex flex-col">
-      {/* Super Admin Impersonation Return Banner */}
-      {session.role === 'SUPER_ADMIN' && (
+      {/* Super Admin Impersonation Return Banner — only when explicitly impersonating via "Login as Cafe Admin" */}
+      {session.role === 'SUPER_ADMIN' && session.impersonatedTenantId === tenantId && (
         <div className="no-print bg-slate-900 text-white px-4 py-2.5 border-b border-indigo-500/40">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
             <span className="font-medium">
@@ -343,13 +343,15 @@ export function CafeAdminDashboardPage() {
           </div>
 
           <div className="p-5 border-t border-white/10 space-y-2.5">
-            <Link
-              to={`/cafe/${tenantId}`}
+            <a
+              href="https://www.kvartobrenovac.rs/"
+              target="_blank"
+              rel="noopener noreferrer"
               className="w-full flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition"
             >
               <span>Open Cafe Website</span>
               <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
+            </a>
             <Link
               to={`/cafe/${tenantId}/staff`}
               className="w-full flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition"
@@ -392,13 +394,15 @@ export function CafeAdminDashboardPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Link
-                to={`/cafe/${tenantId}`}
+              <a
+                href="https://www.kvartobrenovac.rs/"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="hidden sm:inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition"
               >
                 Live Website
                 <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
+              </a>
               <button
                 type="button"
                 onClick={handleLogout}
@@ -450,6 +454,14 @@ export function CafeAdminDashboardPage() {
                   </nav>
                 </div>
                 <div className="space-y-2 pt-4 border-t border-white/10">
+                  <a
+                    href="https://www.kvartobrenovac.rs/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold"
+                  >
+                    Open Cafe Website
+                  </a>
                   <Link
                     to={`/cafe/${tenantId}/staff`}
                     className="block rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold"

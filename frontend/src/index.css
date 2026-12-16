@@ -4,6 +4,8 @@
   :root {
     --font-sans: 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
     --font-serif: 'Fraunces', ui-serif, Georgia, Cambria, serif;
+    --font-editorial: 'Instrument Serif', ui-serif, Georgia, serif;
+    --font-mono-code: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
   }
 
   html {
@@ -16,67 +18,31 @@
   }
 }
 
-.perspective-1200 {
-  perspective: 1200px;
+.font-editorial {
+  font-family: var(--font-editorial);
 }
 
-.preserve-3d {
-  transform-style: preserve-3d;
+.font-mono-label {
+  font-family: var(--font-mono-code);
 }
 
-@keyframes floatSlow {
-  0%, 100% {
-    transform: translateY(0px) rotateX(0deg);
-  }
-  50% {
-    transform: translateY(-9px) rotateX(2.5deg);
-  }
-}
-
-@keyframes floatOrb {
-  0%, 100% {
-    transform: translate3d(0, 0, 20px) scale(1);
-  }
-  50% {
-    transform: translate3d(6px, -12px, 36px) scale(1.04);
-  }
-}
-
-@keyframes steamRise {
+@keyframes marqueeScroll {
   0% {
-    opacity: 0;
-    transform: translateY(8px) scale(0.92);
-  }
-  45% {
-    opacity: 0.7;
+    transform: translateX(0%);
   }
   100% {
-    opacity: 0;
-    transform: translateY(-20px) scale(1.1);
+    transform: translateX(-50%);
   }
 }
 
-.animate-float-slow {
-  animation: floatSlow 5.5s ease-in-out infinite;
-}
-
-.animate-float-orb {
-  animation: floatOrb 7s ease-in-out infinite;
-}
-
-.animate-steam-1 {
-  animation: steamRise 3.2s ease-in-out infinite;
-}
-
-.animate-steam-2 {
-  animation: steamRise 3.8s ease-in-out 1.1s infinite;
+.animate-marquee {
+  display: flex;
+  width: max-content;
+  animation: marqueeScroll 28s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-float-slow,
-  .animate-float-orb,
-  .animate-steam-1,
-  .animate-steam-2 {
+  .animate-marquee {
     animation: none;
   }
 }

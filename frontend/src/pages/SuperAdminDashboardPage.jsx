@@ -15,24 +15,21 @@ import {
   UserCheck,
   Users,
 } from 'lucide-react';
-import { CAFE_STATUSES, SUBSCRIPTION_PLANS } from '../data/demoData.js';
+import { CAFE_STATUSES } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatRupees, slugifyTenantId } from '../lib/currency.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge } from '../components/common/PlainBadges.jsx';
 
+const CUSTOMER_WEBSITE_URL = 'https://www.kvartobrenovac.rs/';
+
 const EMPTY_FORM = {
   name: '',
-  tenantId: '',
   city: '',
-  address: '',
-  phone: '',
   adminName: '',
   adminEmail: '',
-  adminPassword: 'cafe123',
-  plan: 'Pro',
+  adminPassword: '',
   status: 'Active',
-  monthlyRevenueBase: 95000,
 };
 
 export function SuperAdminDashboardPage() {
@@ -42,6 +39,7 @@ export function SuperAdminDashboardPage() {
     session,
     logout,
     impersonateCafe,
+    exitImpersonation,
     createCafe,
     updateCafe,
     toggleCafeStatus,
@@ -51,7 +49,6 @@ export function SuperAdminDashboardPage() {
   const [statusFilter, setStatusFilter] = useState('All');
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editingTenantId, setEditingTenantId] = useState(null);
-  const [slugTouched, setSlugTouched] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [formError, setFormError] = useState('');
   const [createdCafeNotice, setCreatedCafeNotice] = useState(null);
@@ -93,7 +90,6 @@ export function SuperAdminDashboardPage() {
 
   const openCreateDrawer = () => {
     setEditingTenantId(null);
-    setSlugTouched(false);
     setForm(EMPTY_FORM);
     setFormError('');
     setDrawerOpen(true);
@@ -101,19 +97,13 @@ export function SuperAdminDashboardPage() {
 
   const openEditDrawer = (cafe) => {
     setEditingTenantId(cafe.tenantId);
-    setSlugTouched(true);
     setForm({
       name: cafe.name,
-      tenantId: cafe.tenantId,
       city: cafe.city,
-      address: cafe.address || '',
-      phone: cafe.phone || '',
       adminName: cafe.adminName,
       adminEmail: cafe.adminEmail,
       adminPassword: cafe.adminPassword,
-      plan: cafe.plan,
       status: cafe.status,
-      monthlyRevenueBase: cafe.monthlyRevenueBase || 95000,
     });
     setFormError('');
     setDrawerOpen(true);
@@ -123,8 +113,14 @@ export function SuperAdminDashboardPage() {
     e.preventDefault();
     setFormError('');
 
-    if (!form.name.trim() || !form.city.trim() || !form.adminName.trim() || !form.adminEmail.trim()) {
-      setFormError('Please fill in Cafe Name, City, Manager Name, and Manager Email.');
+    if (
+      !form.name.trim() ||
+      !form.city.trim() ||
+      !form.adminName.trim() ||
+      !form.adminEmail.trim() ||
+      !form.adminPassword.trim()
+    ) {
+      setFormError('Please fill in Cafe Name, Location / City, Admin Name, Admin Email, and Password.');
       return;
     }
 
@@ -132,20 +128,25 @@ export function SuperAdminDashboardPage() {
       updateCafe(editingTenantId, {
         name: form.name.trim(),
         city: form.city.trim(),
-        address: form.address.trim(),
-        phone: form.phone.trim(),
         adminName: form.adminName.trim(),
         adminEmail: form.adminEmail.trim(),
-        adminPassword: form.adminPassword || 'cafe123',
-        plan: form.plan,
+        adminPassword: form.adminPassword.trim(),
         status: form.status,
-        monthlyRevenueBase: Number(form.monthlyRevenueBase) || 95000,
       });
       setDrawerOpen(false);
       return;
     }
 
-    const res = createCafe(form);
+    const res = createCafe({
+      name: form.name.trim(),
+      tenantId: slugifyTenantId(form.name),
+      city: form.city.trim(),
+      adminName: form.adminName.trim(),
+      adminEmail: form.adminEmail.trim(),
+      adminPassword: form.adminPassword.trim(),
+      status: form.status,
+    });
+
     if (!res.ok) {
       setFormError(res.error);
       return;
@@ -191,7 +192,7 @@ export function SuperAdminDashboardPage() {
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs sm:text-sm font-semibold text-white hover:bg-indigo-500 transition shadow-sm"
             >
               <Plus className="h-4 w-4" />
-              + Onboard New Cafe
+              Onboard New Cafe
             </button>
             <button
               type="button"
@@ -216,27 +217,29 @@ export function SuperAdminDashboardPage() {
                   {createdCafeNotice.name} ({createdCafeNotice.tenantId}) is now live!
                 </p>
                 <p className="text-xs text-slate-600">
-                  Admin login: <strong>{createdCafeNotice.adminEmail}</strong> / Password:{' '}
-                  <strong>{createdCafeNotice.adminPassword}</strong> · Preloaded with 20 menu items and Tables 1–8.
+                  Admin login: <strong>{createdCafeNotice.adminEmail}</strong> · Preloaded with 20
+                  menu items and Tables 1–8.
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <Link
-                to={`/cafe/${createdCafeNotice.tenantId}`}
+              <a
+                href={CUSTOMER_WEBSITE_URL}
+                target="_blank"
+                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
               >
                 Open Cafe Website
                 <ExternalLink className="h-3.5 w-3.5" />
-              </Link>
-              <button
-                type="button"
-                onClick={() => handleImpersonate(createdCafeNotice.tenantId)}
+              </a>
+              <Link
+                to={`/cafe/${createdCafeNotice.tenantId}/dashboard`}
+                onClick={exitImpersonation}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
               >
                 Open Cafe Admin Portal
                 <ExternalLink className="h-3.5 w-3.5" />
-              </button>
+              </Link>
               <button
                 type="button"
                 onClick={() => setCreatedCafeNotice(null)}
@@ -306,7 +309,7 @@ export function SuperAdminDashboardPage() {
                 Active Tenant Cafes
               </h2>
               <p className="text-xs text-slate-500">
-                Manage cafes, open live customer sites, or sign in directly as any Cafe Admin.
+                Manage cafes, open customer websites, or sign in directly as any Cafe Admin.
               </p>
             </div>
 
@@ -346,7 +349,6 @@ export function SuperAdminDashboardPage() {
                   <th className="px-4 py-3.5">Location / City</th>
                   <th className="px-4 py-3.5">Cafe Admin Name & Email</th>
                   <th className="px-4 py-3.5">Direct Live Links</th>
-                  <th className="px-4 py-3.5">Subscription Plan</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-4 py-3.5 text-right">Quick Actions</th>
                 </tr>
@@ -375,26 +377,24 @@ export function SuperAdminDashboardPage() {
 
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1.5">
-                        <Link
-                          to={`/cafe/${cafe.tenantId}`}
+                        <a
+                          href={CUSTOMER_WEBSITE_URL}
+                          target="_blank"
+                          rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
                         >
                           Open Cafe Website
                           <ExternalLink className="h-3 w-3" />
-                        </Link>
+                        </a>
                         <Link
                           to={`/cafe/${cafe.tenantId}/dashboard`}
-                          onClick={() => impersonateCafe(cafe.tenantId)}
+                          onClick={exitImpersonation}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-950 hover:underline"
                         >
                           Open Cafe Admin Portal
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                       </div>
-                    </td>
-
-                    <td className="px-4 py-4">
-                      <PlainStatusBadge label={cafe.plan} />
                     </td>
 
                     <td className="px-4 py-4">
@@ -434,7 +434,7 @@ export function SuperAdminDashboardPage() {
 
                 {filteredCafes.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="px-4 py-10 text-center text-sm text-slate-500">
+                    <td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-500">
                       No cafes match your search or status filter.
                     </td>
                   </tr>
@@ -452,8 +452,8 @@ export function SuperAdminDashboardPage() {
         title={editingTenantId ? `Edit ${form.name}` : 'Onboard New Cafe'}
         subtitle={
           editingTenantId
-            ? 'Update cafe details, plan, status, or manager login credentials.'
-            : 'Automatically provisions a live 3D website, Admin Portal, 20 menu items, and Tables 1–8.'
+            ? 'Update cafe details, manager login credentials, or operational status.'
+            : 'Automatically provisions a Cafe Admin Portal, 20 menu items, and Tables 1–8.'
         }
         headerTone="navy"
         footer={
@@ -487,151 +487,77 @@ export function SuperAdminDashboardPage() {
             <input
               type="text"
               value={form.name}
-              onChange={(e) => {
-                const nextName = e.target.value;
-                setForm((prev) => ({
-                  ...prev,
-                  name: nextName,
-                  tenantId: !editingTenantId && !slugTouched ? slugifyTenantId(nextName) : prev.tenantId,
-                }));
-              }}
+              onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))}
               placeholder="e.g., Cinnamon Bean Cafe"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Tenant ID *</label>
-              <input
-                type="text"
-                disabled={Boolean(editingTenantId)}
-                value={form.tenantId}
-                onChange={(e) => {
-                  setSlugTouched(true);
-                  setForm((prev) => ({ ...prev, tenantId: slugifyTenantId(e.target.value) }));
-                }}
-                placeholder="cinnamon-bean"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-mono disabled:bg-slate-100 focus:border-indigo-600 focus:outline-none"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Location / City *</label>
-              <input
-                type="text"
-                value={form.city}
-                onChange={(e) => setForm((prev) => ({ ...prev, city: e.target.value }))}
-                placeholder="e.g., Jaipur"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-              />
-            </div>
-          </div>
-
           <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">Street Address</label>
+            <label className="block text-xs font-semibold text-slate-700">Location / City *</label>
             <input
               type="text"
-              value={form.address}
-              onChange={(e) => setForm((prev) => ({ ...prev, address: e.target.value }))}
-              placeholder="e.g., C-Scheme, Ashok Marg, Jaipur"
+              value={form.city}
+              onChange={(e) => setForm((prev) => ({ ...prev, city: e.target.value }))}
+              placeholder="e.g., Jaipur"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
             />
           </div>
 
           <div className="border-t border-slate-200 pt-4 space-y-3">
             <p className="text-xs font-bold uppercase tracking-wide text-slate-500">
-              Cafe Admin Login Credentials
+              Cafe Admin Credentials
             </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">Manager Name *</label>
-                <input
-                  type="text"
-                  value={form.adminName}
-                  onChange={(e) => setForm((prev) => ({ ...prev, adminName: e.target.value }))}
-                  placeholder="e.g., Kabir Rathore"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-                />
-              </div>
-              <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">Manager Email *</label>
-                <input
-                  type="email"
-                  value={form.adminEmail}
-                  onChange={(e) => setForm((prev) => ({ ...prev, adminEmail: e.target.value }))}
-                  placeholder="manager@cinnamonbean.com"
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-                />
-              </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">Admin Name *</label>
+              <input
+                type="text"
+                value={form.adminName}
+                onChange={(e) => setForm((prev) => ({ ...prev, adminName: e.target.value }))}
+                placeholder="e.g., Kabir Rathore"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">Admin Email *</label>
+              <input
+                type="email"
+                value={form.adminEmail}
+                onChange={(e) => setForm((prev) => ({ ...prev, adminEmail: e.target.value }))}
+                placeholder="manager@cinnamonbean.com"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
+              />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">Manager Password</label>
+                <label className="block text-xs font-semibold text-slate-700">Password *</label>
                 <input
                   type="text"
                   value={form.adminPassword}
                   onChange={(e) => setForm((prev) => ({ ...prev, adminPassword: e.target.value }))}
-                  placeholder="cafe123"
+                  placeholder="Enter admin password"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>
+
               <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">
-                  Monthly Baseline Revenue (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={form.monthlyRevenueBase}
-                  onChange={(e) =>
-                    setForm((prev) => ({ ...prev, monthlyRevenueBase: Number(e.target.value) }))
-                  }
-                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-                />
+                <label className="block text-xs font-semibold text-slate-700">Status</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value }))}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
+                >
+                  {CAFE_STATUSES.map((st) => (
+                    <option key={st} value={st}>
+                      {st}
+                    </option>
+                  ))}
+                </select>
               </div>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Subscription Plan</label>
-              <select
-                value={form.plan}
-                onChange={(e) => setForm((prev) => ({ ...prev, plan: e.target.value }))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-              >
-                {SUBSCRIPTION_PLANS.map((plan) => (
-                  <option key={plan} value={plan}>
-                    {plan}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Status</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm((prev) => ({ ...prev, status: e.target.value }))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
-              >
-                {CAFE_STATUSES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {!editingTenantId && form.tenantId && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-slate-700 space-y-1">
-              <p className="font-semibold text-indigo-950">Preview of Auto-Generated Live Links:</p>
-              <p className="font-mono text-[11px]">Website: /cafe/{form.tenantId}</p>
-              <p className="font-mono text-[11px]">Admin Portal: /cafe/{form.tenantId}/dashboard</p>
-            </div>
-          )}
         </form>
       </OffCanvasDrawer>
     </div>

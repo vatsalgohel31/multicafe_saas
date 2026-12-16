@@ -16,9 +16,6 @@ const STATUS_STYLES = {
   Seated: 'bg-indigo-50 text-indigo-800 border-indigo-200',
   Completed: 'bg-slate-100 text-slate-700 border-slate-200',
   Cancelled: 'bg-rose-50 text-rose-800 border-rose-200',
-  Basic: 'bg-slate-100 text-slate-700 border-slate-200',
-  Pro: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-  Enterprise: 'bg-purple-50 text-purple-800 border-purple-200',
 };
 
 export function PlainStatusBadge({ label }) {

@@ -1,7 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   CalendarDays,
   CheckCircle2,
   Clock,
@@ -19,11 +18,22 @@ import { formatRupees, formatShortTime } from '../lib/currency.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge, VegNonVegIndicator } from '../components/common/PlainBadges.jsx';
 
+function readSessionOrderIds(storageKey) {
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export function TableQrOrderPage({ defaultTableNumber = 1 }) {
   const { tenantId, tableNumber: rawTableNumber } = useParams();
   const { state, placeOrder } = useCafePlatform();
 
   const lockedTableNumber = Math.max(1, Number(rawTableNumber || defaultTableNumber) || 1);
+  const sessionStorageKey = `cafehub_customer_orders_${tenantId}_table_${lockedTableNumber}`;
 
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [vegOnly, setVegOnly] = useState(false);
@@ -33,6 +43,13 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
   const [justPlacedOrder, setJustPlacedOrder] = useState(null);
+  const [sessionOrderIds, setSessionOrderIds] = useState(() =>
+    readSessionOrderIds(sessionStorageKey)
+  );
+
+  useEffect(() => {
+    setSessionOrderIds(readSessionOrderIds(sessionStorageKey));
+  }, [sessionStorageKey]);
 
   const cafe = state.cafes.find((c) => c.tenantId === tenantId);
   const menu = state.menuByCafe[tenantId] || [];
@@ -41,9 +58,10 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
 
   const tableInfo = tables.find((t) => t.number === lockedTableNumber);
 
-  const tableLiveOrders = useMemo(
-    () => orders.filter((o) => Number(o.tableNumber) === lockedTableNumber),
-    [orders, lockedTableNumber]
+  // Privacy guard: only show orders created in THIS customer's browser sessionStorage
+  const customerSessionOrders = useMemo(
+    () => orders.filter((o) => sessionOrderIds.includes(o.id)),
+    [orders, sessionOrderIds]
   );
 
   const filteredMenu = useMemo(() => {
@@ -63,11 +81,11 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
 
   if (!cafe) {
     return (
-      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-4">
-        <p className="font-display text-2xl font-bold text-[#3B2314]">Cafe Not Found</p>
-        <Link to="/" className="rounded-xl bg-[#3B2314] px-4 py-2 text-sm font-semibold text-white">
-          Return Home
-        </Link>
+      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="font-display text-2xl font-bold text-[#3B2314]">Cafe Menu Unavailable</p>
+        <p className="text-sm text-slate-600">
+          Please scan a valid table code from the cafe to browse the menu.
+        </p>
       </div>
     );
   }
@@ -110,6 +128,16 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
       payNow: false,
     });
 
+    setSessionOrderIds((prev) => {
+      const updated = [order.id, ...prev];
+      try {
+        window.sessionStorage.setItem(sessionStorageKey, JSON.stringify(updated));
+      } catch {
+        // Ignore sessionStorage errors
+      }
+      return updated;
+    });
+
     setCart([]);
     setNotes('');
     setCartDrawerOpen(false);
@@ -118,17 +146,13 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
 
   return (
     <div className="min-h-screen bg-[#FAF6F1] text-slate-900 pb-24">
-      {/* Sticky Dark Roast Header Locked to Table N */}
+      {/* Sticky Dark Roast Header Locked to Table N (No back arrow or admin portal navigation) */}
       <header className="sticky top-0 z-30 border-b border-amber-500/20 bg-[#1B110B] text-white shadow-sm">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <Link
-              to={`/cafe/${tenantId}`}
-              className="rounded-xl border border-white/15 bg-white/10 p-2 text-amber-200 hover:bg-white/20"
-              aria-label="Back to cafe website"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-[#1B110B]">
+              <Coffee className="h-5 w-5" />
+            </div>
             <div>
               <div className="flex items-center gap-2">
                 <h1 className="font-display text-base sm:text-lg font-bold text-white">
@@ -193,13 +217,13 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
           </div>
         )}
 
-        {/* Live Order Tracker for Table N */}
-        {tableLiveOrders.length > 0 && (
+        {/* Session-Scoped Live Order Tracker (Customer-Only Privacy) */}
+        {customerSessionOrders.length > 0 && (
           <section className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold text-[#3B2314] flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-700" />
-                Live Orders for Table {lockedTableNumber}
+                Your Live Order
               </h2>
               <span className="text-xs text-slate-500">
                 Updates automatically as kitchen prepares your items
@@ -207,7 +231,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {tableLiveOrders.slice(0, 4).map((ord) => (
+              {customerSessionOrders.map((ord) => (
                 <div
                   key={ord.id}
                   className="rounded-2xl border border-amber-200/80 bg-[#FFFDF9] p-4 space-y-2.5"
@@ -218,7 +242,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
                         Order {ord.orderNumber}
                       </p>
                       <p className="text-[11px] text-slate-500">
-                        {formatShortTime(ord.createdAt)} · {ord.source}
+                        {formatShortTime(ord.createdAt)} · Table {lockedTableNumber}
                       </p>
                     </div>
                     <div className="flex items-center gap-1.5">
