@@ -21,8 +21,6 @@ import { formatRupees, slugifyTenantId } from '../lib/currency.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge } from '../components/common/PlainBadges.jsx';
 
-const CUSTOMER_WEBSITE_URL = 'https://www.kvartobrenovac.rs/';
-
 const EMPTY_FORM = {
   name: '',
   city: '',
@@ -223,15 +221,13 @@ export function SuperAdminDashboardPage() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
-              <a
-                href={CUSTOMER_WEBSITE_URL}
-                target="_blank"
-                rel="noopener noreferrer"
+              <Link
+                to={`/cafe/${createdCafeNotice.tenantId}`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
               >
                 Open Cafe Website
                 <ExternalLink className="h-3.5 w-3.5" />
-              </a>
+              </Link>
               <Link
                 to={`/cafe/${createdCafeNotice.tenantId}/dashboard`}
                 onClick={exitImpersonation}
@@ -377,15 +373,13 @@ export function SuperAdminDashboardPage() {
 
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1.5">
-                        <a
-                          href={CUSTOMER_WEBSITE_URL}
-                          target="_blank"
-                          rel="noopener noreferrer"
+                        <Link
+                          to={`/cafe/${cafe.tenantId}`}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
                         >
                           Open Cafe Website
                           <ExternalLink className="h-3 w-3" />
-                        </a>
+                        </Link>
                         <Link
                           to={`/cafe/${cafe.tenantId}/dashboard`}
                           onClick={exitImpersonation}
