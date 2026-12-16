@@ -53,7 +53,7 @@ export function OffCanvasDrawer({
         }`}
       />
 
-      <div className="fixed inset-y-0 right-0 flex max-w-full pl-6 sm:pl-10">
+      <div className="fixed inset-y-0 right-0 flex max-w-full pl-0 sm:pl-10">
         <aside
           role="dialog"
           aria-modal="true"

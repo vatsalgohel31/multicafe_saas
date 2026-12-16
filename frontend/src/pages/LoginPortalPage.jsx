@@ -52,6 +52,25 @@ export function LoginPortalPage() {
     setNotice('');
   };
 
+  const handleFillDemoStaff = () => {
+    const selectedCafe =
+      state.cafes.find((c) => c.tenantId === selectedTenantId || c.id === selectedTenantId) ||
+      state.cafes[0];
+    if (!selectedCafe) return;
+    const staffList =
+      state.staffByCafe[selectedCafe.tenantId] || state.staffByCafe[selectedCafe.id] || [];
+    const firstStaff = staffList.find((s) => s.active !== false) || staffList[0];
+    if (!firstStaff) {
+      setError(`No staff account found for ${selectedCafe.name}.`);
+      return;
+    }
+    setSelectedTenantId(selectedCafe.tenantId);
+    setEmail(firstStaff.email);
+    setPassword(firstStaff.password);
+    setError('');
+    setNotice(`Filled demo staff login for ${firstStaff.name} (${selectedCafe.name}).`);
+  };
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setError('');
@@ -195,6 +214,24 @@ export function LoginPortalPage() {
                 );
               })}
             </div>
+
+            {roleTab === 'CAFE_STAFF' && (
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+                <div className="min-w-0 text-xs text-amber-950">
+                  <p className="font-semibold">Demo Staff Account</p>
+                  <p className="truncate text-amber-800">
+                    Fills active waiter credentials for the selected cafe
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleFillDemoStaff}
+                  className="shrink-0 rounded-xl bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700 transition shadow-sm"
+                >
+                  Fill Demo Staff
+                </button>
+              </div>
+            )}
 
             {error && (
               <div

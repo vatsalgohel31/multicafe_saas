@@ -12,6 +12,59 @@ const CHANNEL_NAME = 'cafehub_platform_sync_v1';
 
 const CafePlatformContext = createContext(null);
 
+function findMatchingCafe(cafes, tenantOrId) {
+  const clean = String(tenantOrId || '').trim().toLowerCase();
+  if (!clean) return null;
+  return (
+    cafes.find(
+      (c) =>
+        String(c.tenantId || '').trim().toLowerCase() === clean ||
+        String(c.slug || '').trim().toLowerCase() === clean ||
+        String(c.id || '').trim().toLowerCase() === clean
+    ) || null
+  );
+}
+
+function getStaffForCafe(staffByCafe, cafe) {
+  if (!staffByCafe || !cafe) return [];
+  const candidates = [
+    staffByCafe[cafe.tenantId],
+    cafe.slug ? staffByCafe[cafe.slug] : null,
+    staffByCafe[cafe.id],
+  ];
+  for (const list of candidates) {
+    if (Array.isArray(list) && list.length > 0) return list;
+  }
+  return Array.isArray(staffByCafe[cafe.tenantId]) ? staffByCafe[cafe.tenantId] : [];
+}
+
+function reconcilePlatformState(parsed) {
+  const defaults = createInitialPlatformState();
+  const nextStaffByCafe = { ...(parsed.staffByCafe || {}) };
+
+  for (const cafe of parsed.cafes) {
+    const key = cafe.tenantId || cafe.id;
+    const existing = getStaffForCafe(nextStaffByCafe, cafe);
+    if (existing.length > 0) {
+      nextStaffByCafe[key] = existing.map((member) => ({
+        ...member,
+        email: String(member.email || '').trim().toLowerCase(),
+        password: String(member.password || '').trim(),
+        active: member.active ?? true,
+      }));
+    } else if (defaults.staffByCafe[key]) {
+      nextStaffByCafe[key] = defaults.staffByCafe[key];
+    } else {
+      nextStaffByCafe[key] = [];
+    }
+  }
+
+  return {
+    ...parsed,
+    staffByCafe: nextStaffByCafe,
+  };
+}
+
 function readStoredState() {
   try {
     const raw = window.localStorage.getItem(STATE_STORAGE_KEY);
@@ -26,7 +79,7 @@ function readStoredState() {
       window.localStorage.setItem(STATE_STORAGE_KEY, JSON.stringify(seeded));
       return seeded;
     }
-    return parsed;
+    return reconcilePlatformState(parsed);
   } catch {
     return createInitialPlatformState();
   }
@@ -127,12 +180,13 @@ export function CafePlatformProvider({ children }) {
   const loginSuperAdmin = useCallback(
     (email, password) => {
       const normalizedEmail = String(email || '').trim().toLowerCase();
-      if (!normalizedEmail || !password) {
+      const normalizedPassword = String(password || '').trim();
+      if (!normalizedEmail || !normalizedPassword) {
         return { ok: false, error: 'Please enter both your email address and password.' };
       }
       if (
-        normalizedEmail !== state.superAdmin.email.toLowerCase() ||
-        password !== state.superAdmin.password
+        normalizedEmail !== String(state.superAdmin.email || '').trim().toLowerCase() ||
+        normalizedPassword !== String(state.superAdmin.password || '').trim()
       ) {
         return { ok: false, error: 'Incorrect Super Admin email or password.' };
       }
@@ -154,15 +208,14 @@ export function CafePlatformProvider({ children }) {
     (tenantId, email, password) => {
       const cleanTenant = String(tenantId || '').trim().toLowerCase();
       const normalizedEmail = String(email || '').trim().toLowerCase();
+      const normalizedPassword = String(password || '').trim();
       if (!cleanTenant) {
         return { ok: false, error: 'Please choose or enter a Cafe Tenant ID.' };
       }
-      if (!normalizedEmail || !password) {
+      if (!normalizedEmail || !normalizedPassword) {
         return { ok: false, error: 'Please enter your manager email and password.' };
       }
-      const cafe = state.cafes.find(
-        (c) => c.tenantId.toLowerCase() === cleanTenant || c.id.toLowerCase() === cleanTenant
-      );
+      const cafe = findMatchingCafe(state.cafes, cleanTenant);
       if (!cafe) {
         return { ok: false, error: `No registered cafe found with ID "${cleanTenant}".` };
       }
@@ -172,7 +225,10 @@ export function CafePlatformProvider({ children }) {
           error: `${cafe.name} is currently suspended. Please contact the platform administrator.`,
         };
       }
-      if (normalizedEmail !== cafe.adminEmail.toLowerCase() || password !== cafe.adminPassword) {
+      if (
+        normalizedEmail !== String(cafe.adminEmail || '').trim().toLowerCase() ||
+        normalizedPassword !== String(cafe.adminPassword || '').trim()
+      ) {
         return { ok: false, error: 'Incorrect manager email or password for this cafe.' };
       }
       const nextSession = {
@@ -193,24 +249,25 @@ export function CafePlatformProvider({ children }) {
     (tenantId, email, password) => {
       const cleanTenant = String(tenantId || '').trim().toLowerCase();
       const normalizedEmail = String(email || '').trim().toLowerCase();
+      const normalizedPassword = String(password || '').trim();
       if (!cleanTenant) {
         return { ok: false, error: 'Please select a cafe first.' };
       }
-      if (!normalizedEmail || !password) {
+      if (!normalizedEmail || !normalizedPassword) {
         return { ok: false, error: 'Please enter your staff email and password.' };
       }
-      const cafe = state.cafes.find(
-        (c) => c.tenantId.toLowerCase() === cleanTenant || c.id.toLowerCase() === cleanTenant
-      );
+      const cafe = findMatchingCafe(state.cafes, cleanTenant);
       if (!cafe) {
         return { ok: false, error: `No registered cafe found with ID "${cleanTenant}".` };
       }
       if (cafe.status === 'Suspended') {
         return { ok: false, error: `${cafe.name} is currently suspended.` };
       }
-      const staffList = state.staffByCafe[cafe.id] || [];
-      const member = staffList.find((s) => s.email.toLowerCase() === normalizedEmail);
-      if (!member || member.password !== password) {
+      const staffList = getStaffForCafe(state.staffByCafe, cafe);
+      const member = staffList.find(
+        (s) => String(s.email || '').trim().toLowerCase() === normalizedEmail
+      );
+      if (!member || String(member.password || '').trim() !== normalizedPassword) {
         return { ok: false, error: 'Incorrect staff email or password for this cafe.' };
       }
       if (member.active === false) {
@@ -420,13 +477,26 @@ export function CafePlatformProvider({ children }) {
   const upsertStaff = useCallback(
     (tenantId, staffData) => {
       commitState((prev) => {
-        const list = prev.staffByCafe[tenantId] || [];
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        const list = getStaffForCafe(prev.staffByCafe, matchedCafe || { tenantId: targetKey, id: targetKey });
+        const normalizedEmail = String(staffData.email || '').trim().toLowerCase();
+        const normalizedPassword = String(staffData.password || 'staff123').trim() || 'staff123';
         const exists = Boolean(staffData.id && list.some((s) => s.id === staffData.id));
         const nextMember = exists
-          ? { ...list.find((s) => s.id === staffData.id), ...staffData }
+          ? {
+              ...list.find((s) => s.id === staffData.id),
+              ...staffData,
+              name: String(staffData.name || '').trim(),
+              email: normalizedEmail,
+              password: normalizedPassword,
+            }
           : {
               ...staffData,
-              id: `${tenantId}-staff-${Date.now()}`,
+              id: `${targetKey}-staff-${Date.now()}`,
+              name: String(staffData.name || '').trim(),
+              email: normalizedEmail,
+              password: normalizedPassword,
               active: staffData.active ?? true,
               assignedTables: staffData.assignedTables || [1, 2],
             };
@@ -434,7 +504,7 @@ export function CafePlatformProvider({ children }) {
           ...prev,
           staffByCafe: {
             ...prev.staffByCafe,
-            [tenantId]: exists
+            [targetKey]: exists
               ? list.map((s) => (s.id === staffData.id ? nextMember : s))
               : [...list, nextMember],
           },

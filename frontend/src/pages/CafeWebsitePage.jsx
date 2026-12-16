@@ -78,12 +78,12 @@ export function CafeWebsitePage() {
   }
 
   return (
-    <div id="top" className="min-h-screen bg-[#0d0907] text-[#f3ece2]">
+    <div id="top" className="min-h-screen overflow-x-hidden bg-[#0d0907] text-[#f3ece2]">
       {/* Architectural Minimalist Navigation Bar */}
       <header className="sticky top-0 z-30 border-b border-white/10 bg-[#0d0907]/90 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
-          <a href="#top" className="flex items-center gap-3">
-            <span className="font-mono-label flex h-8 w-8 items-center justify-center border border-[#c88a4b]/50 text-xs font-semibold tracking-wider text-[#d4a373]">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3.5 sm:px-8">
+          <a href="#top" className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <span className="font-mono-label flex h-8 w-8 shrink-0 items-center justify-center border border-[#c88a4b]/50 text-xs font-semibold tracking-wider text-[#d4a373]">
               {cafe.name
                 .split(' ')
                 .map((w) => w[0])
@@ -91,11 +91,11 @@ export function CafeWebsitePage() {
                 .slice(0, 2)
                 .toUpperCase()}
             </span>
-            <div>
-              <span className="font-editorial text-2xl tracking-tight text-[#f3ece2] leading-none">
+            <div className="min-w-0">
+              <span className="font-editorial block truncate text-xl sm:text-2xl tracking-tight text-[#f3ece2] leading-none">
                 {cafe.name}
               </span>
-              <span className="font-mono-label block text-[10px] uppercase tracking-[0.2em] text-[#9b8e80]">
+              <span className="font-mono-label block truncate text-[10px] uppercase tracking-[0.2em] text-[#9b8e80]">
                 {cafe.city}
               </span>
             </div>
@@ -116,17 +116,17 @@ export function CafeWebsitePage() {
             </a>
           </nav>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex shrink-0 items-center gap-2">
             <Link
               to={`/cafe/${tenantId}/table/${selectedTable}`}
-              className="inline-flex items-center gap-1.5 bg-[#d4a373] px-4 py-2 text-xs font-semibold text-[#0d0907] hover:bg-[#e2b88d] transition"
+              className="inline-flex min-h-[40px] items-center gap-1.5 bg-[#d4a373] px-3 sm:px-4 py-2 text-xs font-semibold text-[#0d0907] hover:bg-[#e2b88d] transition whitespace-nowrap"
             >
-              <QrCode className="h-3.5 w-3.5" />
-              Order from Table
+              <QrCode className="h-3.5 w-3.5 shrink-0" />
+              <span>Order from Table</span>
             </Link>
             <Link
               to={`/cafe/${tenantId}/book`}
-              className="hidden sm:inline-flex items-center gap-1.5 border border-white/20 px-4 py-2 text-xs font-medium text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition"
+              className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 border border-white/20 px-4 py-2 text-xs font-medium text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition whitespace-nowrap"
             >
               Book a Table
             </Link>
@@ -136,34 +136,34 @@ export function CafeWebsitePage() {
 
       {/* Full-Bleed Architectural Hero */}
       <section
-        className="relative min-h-[84vh] flex flex-col justify-between border-b border-white/10 px-5 py-12 sm:px-8 sm:py-16"
+        className="relative min-h-[80vh] flex flex-col justify-between border-b border-white/10 px-4 py-10 sm:px-8 sm:py-16"
         style={{
           background:
             'radial-gradient(ellipse at 78% 22%, rgba(212, 163, 115, 0.14), transparent 52%), radial-gradient(circle at 18% 78%, rgba(160, 102, 50, 0.12), transparent 48%), linear-gradient(180deg, #0d0907 0%, #150e0a 100%)',
         }}
       >
-        <div className="mx-auto w-full max-w-6xl flex flex-wrap items-center justify-between gap-4 font-mono-label text-[11px] uppercase tracking-[0.2em] text-[#9b8e80]">
+        <div className="mx-auto w-full max-w-6xl flex flex-wrap items-center justify-between gap-2 font-mono-label text-[11px] uppercase tracking-[0.2em] text-[#9b8e80]">
           <span>{cafe.city} — From Morning to Late Evening</span>
           <span>{cafe.openingHours}</span>
         </div>
 
-        <div className="mx-auto w-full max-w-6xl my-12 grid grid-cols-1 lg:grid-cols-12 gap-10 items-end">
-          <div className="lg:col-span-8 space-y-6">
+        <div className="mx-auto w-full max-w-6xl my-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-end">
+          <div className="lg:col-span-8 space-y-5">
             <p className="font-mono-label text-xs uppercase tracking-[0.22em] text-[#d4a373]">
               (00) · Neighborhood Coffee House
             </p>
-            <h1 className="font-editorial text-5xl sm:text-7xl lg:text-[5.5rem] leading-[0.98] tracking-tight text-[#f3ece2]">
+            <h1 className="font-editorial text-3xl sm:text-5xl lg:text-[5.5rem] leading-[1.03] tracking-tight text-[#f3ece2]">
               {cafe.name}.{' '}
               <span className="italic text-[#d4a373] block sm:inline">
                 Crafted slowly, served warm.
               </span>
             </h1>
-            <p className="max-w-xl text-base sm:text-lg text-[#b7aa9b] leading-relaxed">
+            <p className="max-w-xl text-sm sm:text-lg text-[#b7aa9b] leading-relaxed">
               {cafe.tagline}
             </p>
           </div>
 
-          <div className="lg:col-span-4 border border-white/15 bg-white/[0.03] p-6 space-y-5">
+          <div className="lg:col-span-4 border border-white/15 bg-white/[0.03] p-5 sm:p-6 space-y-5">
             <div className="space-y-1">
               <p className="font-mono-label text-[11px] uppercase tracking-[0.18em] text-[#9b8e80]">
                 Direct Guest Service
@@ -184,7 +184,7 @@ export function CafeWebsitePage() {
                 id="storefront-table-select"
                 value={selectedTable}
                 onChange={(e) => setSelectedTable(Number(e.target.value))}
-                className="w-full border border-white/20 bg-[#0d0907] px-3.5 py-2.5 text-sm text-[#f3ece2] focus:border-[#d4a373] focus:outline-none"
+                className="w-full min-h-[44px] border border-white/20 bg-[#0d0907] px-3.5 py-2.5 text-sm text-[#f3ece2] focus:border-[#d4a373] focus:outline-none"
               >
                 {tables.map((t) => (
                   <option key={t.id} value={t.number}>
@@ -194,17 +194,17 @@ export function CafeWebsitePage() {
               </select>
             </div>
 
-            <div className="flex flex-col gap-2.5 pt-1">
+            <div className="flex flex-col sm:flex-row lg:flex-col gap-2.5 pt-1">
               <Link
                 to={`/cafe/${tenantId}/table/${selectedTable}`}
-                className="w-full inline-flex items-center justify-center gap-2 bg-[#d4a373] px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#0d0907] hover:bg-[#e4b88a] transition"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#d4a373] px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#0d0907] hover:bg-[#e4b88a] transition"
               >
                 <QrCode className="h-4 w-4" />
                 Order from Table {selectedTable}
               </Link>
               <Link
                 to={`/cafe/${tenantId}/book`}
-                className="w-full inline-flex items-center justify-center gap-2 border border-white/20 px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition"
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 border border-white/20 px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition"
               >
                 <CalendarDays className="h-4 w-4" />
                 Book a Table
@@ -320,8 +320,8 @@ export function CafeWebsitePage() {
             </Link>
           </div>
 
-          {/* Editorial Category Bar */}
-          <div className="flex flex-wrap gap-2 border-b border-white/10 pb-5">
+          {/* Editorial Category Bar (Swipeable on mobile) */}
+          <div className="flex flex-nowrap sm:flex-wrap gap-2 overflow-x-auto no-scrollbar border-b border-white/10 pb-5">
             {MENU_CATEGORIES.map((category) => {
               const active = activeCategory === category;
               return (
@@ -329,7 +329,7 @@ export function CafeWebsitePage() {
                   key={category}
                   type="button"
                   onClick={() => setActiveCategory(category)}
-                  className={`inline-flex items-center gap-2 border px-4 py-2 font-mono-label text-xs uppercase tracking-wider transition ${
+                  className={`shrink-0 whitespace-nowrap min-h-[44px] inline-flex items-center gap-2 border px-4 py-2 font-mono-label text-xs uppercase tracking-wider transition ${
                     active
                       ? 'border-[#d4a373] bg-[#d4a373] text-[#0d0907] font-semibold'
                       : 'border-white/15 bg-transparent text-[#b7aa9b] hover:border-white/40 hover:text-[#f3ece2]'
@@ -386,17 +386,17 @@ export function CafeWebsitePage() {
               advance.
             </p>
 
-            <div className="flex flex-wrap gap-3 pt-2">
+            <div className="flex flex-col sm:flex-row flex-wrap gap-3 pt-2">
               <Link
                 to={`/cafe/${tenantId}/table/1`}
-                className="inline-flex items-center gap-2 bg-[#d4a373] px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#0d0907] hover:bg-[#e5ba8d] transition"
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 bg-[#d4a373] px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#0d0907] hover:bg-[#e5ba8d] transition"
               >
                 <QrCode className="h-4 w-4" />
                 Order from Table
               </Link>
               <Link
                 to={`/cafe/${tenantId}/book`}
-                className="inline-flex items-center gap-2 border border-white/25 px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition"
+                className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 border border-white/25 px-5 py-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#f3ece2] hover:border-[#d4a373] hover:text-[#d4a373] transition"
               >
                 <CalendarDays className="h-4 w-4" />
                 Book a Table

@@ -51,27 +51,28 @@ export function TableBookingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF6F1] text-slate-900">
+    <div className="min-h-screen overflow-x-hidden bg-[#FAF6F1] text-slate-900">
       <header className="border-b border-amber-500/20 bg-[#1B110B] text-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
-          <div className="flex items-center gap-3">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <Link
               to={`/cafe/${tenantId}`}
-              className="rounded-xl border border-white/15 bg-white/10 p-2 text-amber-200 hover:bg-white/20"
+              aria-label="Back to cafe website"
+              className="shrink-0 rounded-xl border border-white/15 bg-white/10 p-2 text-amber-200 hover:bg-white/20"
             >
               <ArrowLeft className="h-4 w-4" />
             </Link>
-            <div>
-              <h1 className="font-display text-lg font-bold text-white">
+            <div className="min-w-0">
+              <h1 className="font-display text-sm sm:text-lg font-bold text-white truncate">
                 Reserve a Table · {cafe.name}
               </h1>
-              <p className="text-xs text-amber-200/80">{cafe.address}</p>
+              <p className="hidden sm:block text-xs text-amber-200/80 truncate">{cafe.address}</p>
             </div>
           </div>
 
           <Link
             to={`/cafe/${tenantId}/table/1`}
-            className="rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-[#1B110B] hover:bg-amber-400"
+            className="shrink-0 whitespace-nowrap min-h-[40px] inline-flex items-center rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-[#1B110B] hover:bg-amber-400"
           >
             View Menu
           </Link>
@@ -216,7 +217,7 @@ export function TableBookingPage() {
                       key={slot}
                       type="button"
                       onClick={() => setForm((p) => ({ ...p, timeSlot: slot }))}
-                      className={`rounded-xl border py-2.5 text-xs font-semibold transition ${
+                      className={`min-h-[44px] rounded-xl border py-2.5 text-xs font-semibold transition ${
                         form.timeSlot === slot
                           ? 'border-[#3B2314] bg-[#3B2314] text-white'
                           : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
@@ -245,7 +246,7 @@ export function TableBookingPage() {
                             preferredTable: selected ? '' : t.number,
                           }))
                         }
-                        className={`rounded-xl border p-3 text-left transition space-y-1 ${
+                        className={`min-h-[44px] rounded-xl border p-3 text-left transition space-y-1 ${
                           selected
                             ? 'border-[#3B2314] bg-amber-50 ring-2 ring-amber-500/40'
                             : 'border-slate-200 bg-white hover:border-amber-300'
@@ -320,7 +321,7 @@ export function TableBookingPage() {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#3B2314] py-3.5 text-sm font-bold text-white hover:bg-[#52301B] transition shadow-md"
+                className="w-full min-h-[48px] rounded-xl bg-[#3B2314] py-3.5 text-sm font-bold text-white hover:bg-[#52301B] transition shadow-md"
               >
                 Confirm Table Reservation
               </button>
