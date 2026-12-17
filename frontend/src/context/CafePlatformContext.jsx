@@ -92,10 +92,21 @@ function readStoredState() {
 
 function readStoredSession() {
   try {
-    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw);
-    return parsed && parsed.role ? parsed : null;
+    const tabRaw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    if (tabRaw) {
+      const parsed = JSON.parse(tabRaw);
+      return parsed && parsed.role ? parsed : null;
+    }
+    // Migrate a legacy localStorage session once into this tab without sharing across other tabs
+    const legacyRaw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!legacyRaw) return null;
+    const legacyParsed = JSON.parse(legacyRaw);
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    if (legacyParsed && legacyParsed.role) {
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(legacyParsed));
+      return legacyParsed;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -140,34 +151,29 @@ export function CafePlatformProvider({ children }) {
     [broadcastSync]
   );
 
-  const commitSession = useCallback(
-    (nextSession) => {
-      setSession(nextSession);
-      try {
-        if (nextSession) {
-          window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
-        } else {
-          window.localStorage.removeItem(SESSION_STORAGE_KEY);
-        }
-        broadcastSync('SESSION_UPDATED');
-      } catch {
-        // Ignore storage errors
+  // Keep auth session scoped per browser tab so Admin, Staff, and Super Admin tabs work simultaneously
+  const commitSession = useCallback((nextSession) => {
+    setSession(nextSession);
+    try {
+      if (nextSession) {
+        window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(nextSession));
+      } else {
+        window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
       }
-    },
-    [broadcastSync]
-  );
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
 
   useEffect(() => {
     const handleStorage = (event) => {
       if (event.key === STATE_STORAGE_KEY) {
         setState(readStoredState());
-      } else if (event.key === SESSION_STORAGE_KEY) {
-        setSession(readStoredSession());
       }
     };
     const handleFocusSync = () => {
       setState(readStoredState());
-      setSession(readStoredSession());
     };
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
@@ -184,7 +190,6 @@ export function CafePlatformProvider({ children }) {
       channel = new BroadcastChannel(CHANNEL_NAME);
       channel.onmessage = (msg) => {
         if (msg?.data?.type === 'STATE_UPDATED') setState(readStoredState());
-        if (msg?.data?.type === 'SESSION_UPDATED') setSession(readStoredSession());
       };
     }
 
