@@ -165,7 +165,19 @@ export function CafePlatformProvider({ children }) {
         setSession(readStoredSession());
       }
     };
+    const handleFocusSync = () => {
+      setState(readStoredState());
+      setSession(readStoredSession());
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleFocusSync();
+      }
+    };
+
     window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleFocusSync);
+    document.addEventListener('visibilitychange', handleVisibility);
 
     let channel = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -178,6 +190,8 @@ export function CafePlatformProvider({ children }) {
 
     return () => {
       window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleFocusSync);
+      document.removeEventListener('visibilitychange', handleVisibility);
       channel?.close();
     };
   }, []);
@@ -756,17 +770,6 @@ export function CafePlatformProvider({ children }) {
         return { ok: false, error: 'Table not found.' };
       }
 
-      const currentOrders = state.ordersByCafe[tenantId] || [];
-      const hasOpenBill = currentOrders.some(
-        (o) => Number(o.tableNumber) === Number(target.number) && o.paymentStatus === 'Unpaid'
-      );
-      if (hasOpenBill) {
-        return {
-          ok: false,
-          error: `Cannot remove ${target.label} while it has an unpaid order. Settle or serve the bill first.`,
-        };
-      }
-
       commitState((prev) => {
         const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
         const targetKey = matchedCafe?.tenantId || tenantId;
@@ -784,6 +787,15 @@ export function CafePlatformProvider({ children }) {
         const nextBookings = (prev.bookingsByCafe[targetKey] || []).map((b) =>
           Number(b.preferredTable) === Number(target.number) ? { ...b, preferredTable: null } : b
         );
+        const nextOrders = (prev.ordersByCafe[targetKey] || []).map((o) =>
+          Number(o.tableNumber) === Number(target.number) && o.paymentStatus === 'Unpaid'
+            ? {
+                ...o,
+                tableNumber: 0,
+                tableLabel: `Counter (${target.label} removed)`,
+              }
+            : o
+        );
 
         return {
           ...prev,
@@ -799,25 +811,34 @@ export function CafePlatformProvider({ children }) {
             ...prev.bookingsByCafe,
             [targetKey]: nextBookings,
           },
+          ordersByCafe: {
+            ...prev.ordersByCafe,
+            [targetKey]: nextOrders,
+          },
         };
       });
 
       return { ok: true };
     },
-    [state.tablesByCafe, state.ordersByCafe, commitState]
+    [state.tablesByCafe, commitState]
   );
 
   const updateTableStatus = useCallback(
     (tenantId, tableNumber, status) => {
-      commitState((prev) => ({
-        ...prev,
-        tablesByCafe: {
-          ...prev.tablesByCafe,
-          [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
-            t.number === Number(tableNumber) ? { ...t, status } : t
-          ),
-        },
-      }));
+      const normalizedStatus = status === 'Open' ? 'Available' : status;
+      commitState((prev) => {
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        return {
+          ...prev,
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [targetKey]: (prev.tablesByCafe[targetKey] || []).map((t) =>
+              Number(t.number) === Number(tableNumber) ? { ...t, status: normalizedStatus } : t
+            ),
+          },
+        };
+      });
     },
     [commitState]
   );
@@ -1015,7 +1036,11 @@ export function CafePlatformProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const now = new Date();
+      const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+      const shouldReserveTable =
+        preferredTable && (bookingData.reserveTableNow || bookingData.date <= todayStr);
 
       commitState((prev) => ({
         ...prev,
@@ -1023,17 +1048,16 @@ export function CafePlatformProvider({ children }) {
           ...prev.bookingsByCafe,
           [tenantId]: [newBooking, ...(prev.bookingsByCafe[tenantId] || [])],
         },
-        tablesByCafe:
-          preferredTable && bookingData.date === todayStr
-            ? {
-                ...prev.tablesByCafe,
-                [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
-                  t.number === preferredTable && t.status === 'Available'
-                    ? { ...t, status: 'Reserved' }
-                    : t
-                ),
-              }
-            : prev.tablesByCafe,
+        tablesByCafe: shouldReserveTable
+          ? {
+              ...prev.tablesByCafe,
+              [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
+                Number(t.number) === Number(preferredTable) && t.status !== 'Occupied'
+                  ? { ...t, status: 'Reserved' }
+                  : t
+              ),
+            }
+          : prev.tablesByCafe,
       }));
 
       return newBooking;

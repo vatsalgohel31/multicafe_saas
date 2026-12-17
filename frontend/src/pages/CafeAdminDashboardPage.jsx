@@ -13,6 +13,7 @@ import {
   EyeOff,
   IndianRupee,
   LayoutDashboard,
+  LayoutGrid,
   LogOut,
   Menu,
   Pencil,
@@ -45,6 +46,7 @@ import { QuickOrderPanel } from '../components/cafe/QuickOrderPanel.jsx';
 
 const TABS = [
   { id: 'overview', label: 'Overview & Tables', icon: LayoutDashboard },
+  { id: 'tables', label: 'Table Management', icon: LayoutGrid },
   { id: 'orders', label: 'Orders & Billing Counter', icon: ShoppingBag },
   { id: 'bookings', label: 'Table Bookings', icon: CalendarDays },
   { id: 'menu', label: 'Menu Management', icon: UtensilsCrossed },
@@ -132,6 +134,7 @@ export function CafeAdminDashboardPage() {
     timeSlot: '07:00 PM',
     guests: 2,
     preferredTable: 1,
+    reserveTableNow: true,
     notes: '',
   });
 
@@ -150,6 +153,8 @@ export function CafeAdminDashboardPage() {
   const [tableFormError, setTableFormError] = useState('');
   const [tableActionError, setTableActionError] = useState('');
   const [confirmDeleteTableId, setConfirmDeleteTableId] = useState(null);
+  const [tableSearch, setTableSearch] = useState('');
+  const [tableStatusFilter, setTableStatusFilter] = useState('All');
   const [bookingFormError, setBookingFormError] = useState('');
 
   const [receiptPayment, setReceiptPayment] = useState(null);
@@ -190,6 +195,28 @@ export function CafeAdminDashboardPage() {
     });
   }, [menu, menuSearch, menuCategoryFilter]);
 
+  const filteredTables = useMemo(() => {
+    const q = tableSearch.trim().toLowerCase();
+    return tables.filter((t) => {
+      if (tableStatusFilter !== 'All' && t.status !== tableStatusFilter) return false;
+      if (!q) return true;
+      const waiterNames = staffList
+        .filter(
+          (s) =>
+            s.id === t.assignedStaffId ||
+            (s.assignedTables || []).map(Number).includes(Number(t.number))
+        )
+        .map((s) => s.name.toLowerCase())
+        .join(' ');
+      return (
+        String(t.label || '').toLowerCase().includes(q) ||
+        String(t.number).includes(q) ||
+        String(t.zone || '').toLowerCase().includes(q) ||
+        waiterNames.includes(q)
+      );
+    });
+  }, [tables, staffList, tableSearch, tableStatusFilter]);
+
   if (!isAuthorized) {
     if (session?.role === 'CAFE_STAFF' && session.tenantId === tenantId) {
       return <Navigate to={`/cafe/${tenantId}/staff`} replace />;
@@ -214,7 +241,9 @@ export function CafeAdminDashboardPage() {
 
   const dailyRevenue = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const activeOrdersCount = orders.filter((o) => o.status !== 'Served' && o.paymentStatus !== 'Paid').length;
+  const openTablesCount = tables.filter((t) => t.status === 'Available' || t.status === 'Open').length;
   const occupiedTablesCount = tables.filter((t) => t.status === 'Occupied').length;
+  const reservedTablesCount = tables.filter((t) => t.status === 'Reserved').length;
   const upcomingBookingsCount = bookings.filter((b) => b.status === 'Confirmed' || b.status === 'Pending').length;
 
   const handleLogout = () => {
@@ -400,6 +429,29 @@ export function CafeAdminDashboardPage() {
     setConfirmDeleteTableId(null);
   };
 
+  const openBookTable = (preferredTableNum = '') => {
+    setBookingFormError('');
+    const now = new Date();
+    const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const chosenTable =
+      preferredTableNum !== '' && preferredTableNum !== null && preferredTableNum !== undefined
+        ? Number(preferredTableNum)
+        : tables[0]?.number || '';
+    const matched = tables.find((t) => Number(t.number) === Number(chosenTable));
+    setBookingForm({
+      customerName: '',
+      phone: '',
+      email: '',
+      date: localToday,
+      timeSlot: '07:00 PM',
+      guests: matched ? Number(matched.seats) || 2 : 2,
+      preferredTable: chosenTable,
+      reserveTableNow: true,
+      notes: '',
+    });
+    setNewBookingDrawerOpen(true);
+  };
+
   const handleToggleStaffTable = (tableNum) => {
     setStaffFormError('');
     setStaffForm((prev) => {
@@ -488,6 +540,7 @@ export function CafeAdminDashboardPage() {
       timeSlot: '07:00 PM',
       guests: 2,
       preferredTable: tables[0]?.number || '',
+      reserveTableNow: true,
       notes: '',
     });
     setNewBookingDrawerOpen(false);
@@ -725,10 +778,12 @@ export function CafeAdminDashboardPage() {
                     <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Live Table Status
                     </p>
-                    <p className="mt-2 font-display text-3xl font-bold text-[#3B2314]">
-                      {occupiedTablesCount} / {tables.length}
+                    <p className="mt-2 font-display text-2xl sm:text-3xl font-bold text-[#3B2314]">
+                      {openTablesCount} Open · {occupiedTablesCount} Busy
                     </p>
-                    <p className="mt-1 text-xs text-slate-500">Tables currently occupied</p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {reservedTablesCount} Reserved · {tables.length} Total Tables (Live with Staff)
+                    </p>
                   </div>
 
                   <div className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-sm">
@@ -754,6 +809,22 @@ export function CafeAdminDashboardPage() {
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('tables')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                      >
+                        <LayoutGrid className="h-4 w-4" />
+                        Manage All Tables
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openBookTable()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition"
+                      >
+                        <CalendarDays className="h-4 w-4" />
+                        Book / Reserve Table
+                      </button>
                       <button
                         type="button"
                         onClick={openAddTable}
@@ -869,6 +940,30 @@ export function CafeAdminDashboardPage() {
                             </div>
 
                             <div className="space-y-2 pt-2 border-t border-amber-100">
+                              <div className="grid grid-cols-3 gap-1">
+                                {[
+                                  { value: 'Available', label: 'Open' },
+                                  { value: 'Occupied', label: 'Occupied' },
+                                  { value: 'Reserved', label: 'Reserved' },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => updateTableStatus(tenantId, table.number, opt.value)}
+                                    className={`rounded-lg border py-1 text-[11px] font-semibold transition ${
+                                      table.status === opt.value
+                                        ? opt.value === 'Available'
+                                          ? 'border-emerald-700 bg-emerald-700 text-white'
+                                          : opt.value === 'Occupied'
+                                            ? 'border-amber-700 bg-amber-700 text-white'
+                                            : 'border-sky-700 bg-sky-700 text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 {activeOrder && (
                                   <button
@@ -879,18 +974,15 @@ export function CafeAdminDashboardPage() {
                                     Inspect Order
                                   </button>
                                 )}
-                                <select
-                                  aria-label={`Change status for ${table.label}`}
-                                  value={table.status}
-                                  onChange={(e) =>
-                                    updateTableStatus(tenantId, table.number, e.target.value)
-                                  }
-                                  className="flex-1 min-w-[95px] rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
-                                >
-                                  <option value="Available">Available</option>
-                                  <option value="Occupied">Occupied</option>
-                                  <option value="Reserved">Reserved</option>
-                                </select>
+                                {!linkedBooking && (
+                                  <button
+                                    type="button"
+                                    onClick={() => openBookTable(table.number)}
+                                    className="flex-1 rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-semibold text-sky-900 hover:bg-sky-100"
+                                  >
+                                    Book Table
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => openEditTable(table)}
@@ -1006,6 +1098,299 @@ export function CafeAdminDashboardPage() {
                       </tbody>
                     </table>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'tables' && (
+              <div className="space-y-6">
+                {/* Connected Live Floor Summary & Filter Strip */}
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  {[
+                    { key: 'All', label: 'All Cafe Tables', count: tables.length, tone: 'border-amber-200 bg-white text-[#3B2314]' },
+                    { key: 'Available', label: 'Open Tables', count: openTablesCount, tone: 'border-emerald-200 bg-emerald-50/70 text-emerald-900' },
+                    { key: 'Occupied', label: 'Occupied Tables', count: occupiedTablesCount, tone: 'border-amber-300 bg-amber-50 text-amber-950' },
+                    { key: 'Reserved', label: 'Reserved Tables', count: reservedTablesCount, tone: 'border-sky-200 bg-sky-50/70 text-sky-900' },
+                  ].map((pill) => {
+                    const isSelected = tableStatusFilter === pill.key;
+                    return (
+                      <button
+                        key={pill.key}
+                        type="button"
+                        onClick={() => setTableStatusFilter(pill.key)}
+                        className={`rounded-2xl border p-4 text-left transition ${pill.tone} ${
+                          isSelected ? 'ring-2 ring-[#3B2314]/60 shadow-sm' : 'hover:border-amber-400'
+                        }`}
+                      >
+                        <p className="text-xs font-semibold uppercase tracking-wide opacity-80">
+                          {pill.label}
+                        </p>
+                        <p className="mt-1.5 font-display text-2xl font-bold">{pill.count}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Full Table Management Panel */}
+                <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#3B2314]">
+                        Table Management ({filteredTables.length} of {tables.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Add, update, or remove tables anytime, map waiters, reserve or open tables, and connect bookings live with Staff Portal.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input
+                          type="text"
+                          value={tableSearch}
+                          onChange={(e) => setTableSearch(e.target.value)}
+                          placeholder="Search table, zone, waiter..."
+                          className="rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openBookTable()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition"
+                      >
+                        <CalendarDays className="h-4 w-4" />
+                        Add Table Booking
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddTable}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B] transition"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Add New Table
+                      </button>
+                    </div>
+                  </div>
+
+                  {tableActionError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800 flex items-center justify-between gap-3"
+                    >
+                      <span>{tableActionError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setTableActionError('')}
+                        className="font-semibold underline shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+
+                  {filteredTables.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-amber-300 bg-[#FFFDF9] p-10 text-center space-y-3">
+                      <p className="text-sm font-semibold text-[#3B2314]">
+                        No tables match your current search or filter.
+                      </p>
+                      <div className="flex justify-center gap-2">
+                        {tableStatusFilter !== 'All' && (
+                          <button
+                            type="button"
+                            onClick={() => setTableStatusFilter('All')}
+                            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+                          >
+                            Show All Tables
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={openAddTable}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white"
+                        >
+                          <Plus className="h-4 w-4" />
+                          Add New Table
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                      {filteredTables.map((table) => {
+                        const activeOrder = orders.find(
+                          (o) =>
+                            Number(o.tableNumber) === Number(table.number) &&
+                            (o.paymentStatus === 'Unpaid' || o.status !== 'Served')
+                        );
+                        const linkedBooking = bookings.find(
+                          (b) =>
+                            Number(b.preferredTable) === Number(table.number) &&
+                            (b.status === 'Confirmed' || b.status === 'Pending' || b.status === 'Seated')
+                        );
+                        const isConfirmingDelete = confirmDeleteTableId === table.id;
+
+                        return (
+                          <div
+                            key={table.id}
+                            className="rounded-2xl border border-amber-200/80 bg-[#FFFDF9] p-4 flex flex-col justify-between gap-3.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <p className="font-display text-base font-bold text-[#3B2314]">
+                                  {table.label}
+                                </p>
+                                <p className="text-xs text-slate-500">
+                                  Table #{table.number} · {table.seats} Seats · {table.zone}
+                                </p>
+                              </div>
+                              <PlainStatusBadge label={table.status} />
+                            </div>
+
+                            {/* Quick 1-click Open / Occupied / Reserved controls */}
+                            <div className="space-y-1.5">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                Table Status (Live Sync)
+                              </p>
+                              <div className="grid grid-cols-3 gap-1.5">
+                                {[
+                                  { value: 'Available', label: 'Open' },
+                                  { value: 'Occupied', label: 'Occupied' },
+                                  { value: 'Reserved', label: 'Reserved' },
+                                ].map((opt) => (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    onClick={() => updateTableStatus(tenantId, table.number, opt.value)}
+                                    className={`rounded-xl border py-1.5 text-xs font-semibold transition ${
+                                      table.status === opt.value
+                                        ? opt.value === 'Available'
+                                          ? 'border-emerald-700 bg-emerald-700 text-white'
+                                          : opt.value === 'Occupied'
+                                            ? 'border-amber-700 bg-amber-700 text-white'
+                                            : 'border-sky-700 bg-sky-700 text-white'
+                                        : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+
+                            {/* Inline Waiter Mapping */}
+                            <div className="space-y-1">
+                              <label
+                                htmlFor={`table-waiter-${table.id}`}
+                                className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                              >
+                                Assigned Waiter / Staff
+                              </label>
+                              <select
+                                id={`table-waiter-${table.id}`}
+                                value={table.assignedStaffId || ''}
+                                onChange={(e) =>
+                                  upsertTable(tenantId, {
+                                    ...table,
+                                    assignedStaffId: e.target.value || null,
+                                  })
+                                }
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 focus:border-amber-600 focus:outline-none"
+                              >
+                                <option value="">Unassigned (Any Staff)</option>
+                                {staffList
+                                  .filter((s) => s.active !== false)
+                                  .map((s) => (
+                                    <option key={s.id} value={s.id}>
+                                      {s.name} ({s.role})
+                                    </option>
+                                  ))}
+                              </select>
+                            </div>
+
+                            {/* Linked Booking & Active Bill */}
+                            <div className="space-y-1.5 text-xs">
+                              {linkedBooking ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectedBookingId(linkedBooking.id)}
+                                  className="w-full text-left rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-medium text-sky-950 hover:bg-sky-100 transition"
+                                >
+                                  Booking: <strong>{linkedBooking.customerName}</strong> ·{' '}
+                                  {linkedBooking.timeSlot} ({linkedBooking.status})
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => openBookTable(table.number)}
+                                  className="w-full rounded-xl border border-dashed border-sky-300 bg-sky-50/40 px-3 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-50 transition"
+                                >
+                                  + Book / Reserve {table.label}
+                                </button>
+                              )}
+
+                              {activeOrder && (
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectedOrderId(activeOrder.id)}
+                                  className="w-full rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition text-left"
+                                >
+                                  Active Bill: {formatRupees(activeOrder.total)} ({activeOrder.status})
+                                </button>
+                              )}
+                            </div>
+
+                            {/* Edit / Delete anytime */}
+                            <div className="space-y-2 border-t border-amber-100 pt-2.5">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditTable(table)}
+                                  className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Edit Table
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setConfirmDeleteTableId(isConfirmingDelete ? null : table.id)
+                                  }
+                                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete
+                                </button>
+                              </div>
+
+                              {isConfirmingDelete && (
+                                <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs">
+                                  <span className="font-semibold text-rose-800">
+                                    Delete {table.label} permanently?
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveTable(table.id)}
+                                      className="rounded-lg bg-rose-700 px-2.5 py-1 font-semibold text-white hover:bg-rose-800"
+                                    >
+                                      Confirm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteTableId(null)}
+                                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-700"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1137,14 +1522,7 @@ export function CafeAdminDashboardPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => {
-                      setBookingFormError('');
-                      setBookingForm((prev) => ({
-                        ...prev,
-                        preferredTable: tables[0]?.number || '',
-                      }));
-                      setNewBookingDrawerOpen(true);
-                    }}
+                    onClick={() => openBookTable()}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B]"
                   >
                     <Plus className="h-4 w-4" />
@@ -1943,6 +2321,17 @@ export function CafeAdminDashboardPage() {
               </select>
             </div>
           </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(bookingForm.reserveTableNow)}
+                onChange={(e) =>
+                  setBookingForm((p) => ({ ...p, reserveTableNow: e.target.checked }))
+                }
+                className="accent-[#3B2314]"
+              />
+              Mark selected table as Reserved immediately
+            </label>
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">Special Requests</label>
             <textarea
@@ -2342,7 +2731,7 @@ export function CafeAdminDashboardPage() {
               onChange={(e) => setTableForm((p) => ({ ...p, status: e.target.value }))}
               className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
             >
-              <option value="Available">Available</option>
+              <option value="Available">Open (Available)</option>
               <option value="Occupied">Occupied</option>
               <option value="Reserved">Reserved</option>
             </select>

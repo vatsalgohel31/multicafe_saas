@@ -245,10 +245,23 @@ export function StaffDashboardPage() {
                       : 'Click any table card to take its order below or update table status directly.'}
                   </p>
                 </div>
-                {isStaffRestricted && liveAssignedTables.length > 0 && (
-                  <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950">
-                    Assigned: {liveAssignedTables.map((n) => `Table ${n}`).join(', ')}
-                  </span>
+                {visibleTables.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
+                      {visibleTables.filter((t) => t.status === 'Available' || t.status === 'Open').length} Open
+                    </span>
+                    <span className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1 font-semibold text-amber-900">
+                      {visibleTables.filter((t) => t.status === 'Occupied').length} Occupied
+                    </span>
+                    <span className="rounded-xl border border-sky-200 bg-sky-50 px-2.5 py-1 font-semibold text-sky-900">
+                      {visibleTables.filter((t) => t.status === 'Reserved').length} Reserved
+                    </span>
+                    {isStaffRestricted && liveAssignedTables.length > 0 && (
+                      <span className="rounded-xl border border-amber-200 bg-[#FAF6F1] px-3 py-1 font-semibold text-amber-950">
+                        Assigned: {liveAssignedTables.map((n) => `Table ${n}`).join(', ')}
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
 
@@ -263,6 +276,11 @@ export function StaffDashboardPage() {
                     const isSelected = Number(selectedTableNumber) === Number(t.number);
                     const activeBill = orders.find(
                       (o) => Number(o.tableNumber) === Number(t.number) && o.paymentStatus === 'Unpaid'
+                    );
+                    const linkedBooking = bookings.find(
+                      (b) =>
+                        Number(b.preferredTable) === Number(t.number) &&
+                        (b.status === 'Confirmed' || b.status === 'Pending' || b.status === 'Seated')
                     );
 
                     return (
@@ -295,28 +313,51 @@ export function StaffDashboardPage() {
                           <PlainStatusBadge label={t.status} />
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 text-xs">
-                          {activeBill ? (
-                            <span className="font-semibold text-amber-900">
-                              Open: {formatRupees(activeBill.total)}
-                            </span>
-                          ) : (
-                            <span className="text-slate-400">
-                              {isMine ? 'Assigned to you' : 'Ready'}
-                            </span>
+                        <div className="text-xs space-y-1">
+                          {linkedBooking && (
+                            <p className="rounded-lg border border-sky-200 bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-900 truncate">
+                              Reserved: {linkedBooking.customerName} ({linkedBooking.timeSlot})
+                            </p>
                           )}
+                          {activeBill ? (
+                            <p className="font-semibold text-amber-900">
+                              Bill: {formatRupees(activeBill.total)} ({activeBill.status})
+                            </p>
+                          ) : (
+                            !linkedBooking && (
+                              <p className="text-slate-400">
+                                {isMine ? 'Assigned to you' : 'Ready for order'}
+                              </p>
+                            )
+                          )}
+                        </div>
 
-                          <select
-                            aria-label={`Change status for ${t.label}`}
-                            value={t.status}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={(e) => updateTableStatus(resolvedKey, t.number, e.target.value)}
-                            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                          >
-                            <option value="Available">Available</option>
-                            <option value="Occupied">Occupied</option>
-                            <option value="Reserved">Reserved</option>
-                          </select>
+                        <div
+                          className="grid grid-cols-3 gap-1 pt-1 border-t border-amber-100"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {[
+                            { value: 'Available', label: 'Open' },
+                            { value: 'Occupied', label: 'Occupied' },
+                            { value: 'Reserved', label: 'Reserved' },
+                          ].map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              onClick={() => updateTableStatus(resolvedKey, t.number, opt.value)}
+                              className={`rounded-lg border py-1 text-[11px] font-semibold transition ${
+                                t.status === opt.value
+                                  ? opt.value === 'Available'
+                                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                                    : opt.value === 'Occupied'
+                                      ? 'border-amber-700 bg-amber-700 text-white'
+                                      : 'border-sky-700 bg-sky-700 text-white'
+                                  : 'border-slate-200 bg-white text-slate-700 hover:border-amber-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
                         </div>
                       </div>
                     );

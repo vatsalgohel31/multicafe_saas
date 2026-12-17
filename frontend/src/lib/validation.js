@@ -56,7 +56,8 @@ export function validatePriceField(price, { min = 10, max = 50000 } = {}) {
 export function validateTodayOrFutureDate(dateStr) {
   const clean = String(dateStr || '').trim();
   if (!clean) return 'Please select a reservation date.';
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   if (clean < today) {
     return 'Reservation date cannot be in the past.';
   }
