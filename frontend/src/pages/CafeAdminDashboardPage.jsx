@@ -52,7 +52,7 @@ const TABS = [
   { id: 'menu', label: 'Menu Management', icon: UtensilsCrossed },
   { id: 'staff', label: 'Staff Management', icon: Users },
   { id: 'qr', label: 'Generate Table QR Links', icon: QrCode },
-  { id: 'payments', label: 'Payment History', icon: CreditCard },
+  { id: 'payments', label: 'Billing & Payments', icon: CreditCard },
 ];
 
 const EMPTY_MENU_FORM = {
@@ -111,6 +111,7 @@ export function CafeAdminDashboardPage() {
     placeOrder,
     updateOrderStatus,
     recordOrderPayment,
+    markOrderUnpaid,
     createBooking,
     updateBookingAssignment,
     updateBookingStatus,
@@ -159,6 +160,9 @@ export function CafeAdminDashboardPage() {
 
   const [receiptPayment, setReceiptPayment] = useState(null);
   const [copiedTable, setCopiedTable] = useState(null);
+  const [orderPaymentFilter, setOrderPaymentFilter] = useState('All');
+  const [billingFilter, setBillingFilter] = useState('All');
+  const [rowPaymentMethod, setRowPaymentMethod] = useState({});
 
   const cafe = state.cafes.find((c) => c.tenantId === tenantId);
   const menu = state.menuByCafe[tenantId] || [];
@@ -240,11 +244,50 @@ export function CafeAdminDashboardPage() {
   }
 
   const dailyRevenue = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const unpaidOrders = orders.filter((o) => o.paymentStatus !== 'Paid');
+  const paidOrders = orders.filter((o) => o.paymentStatus === 'Paid');
+  const unpaidTotal = unpaidOrders.reduce((sum, o) => sum + Number(o.total || 0), 0);
   const activeOrdersCount = orders.filter((o) => o.status !== 'Served' && o.paymentStatus !== 'Paid').length;
   const openTablesCount = tables.filter((t) => t.status === 'Available' || t.status === 'Open').length;
   const occupiedTablesCount = tables.filter((t) => t.status === 'Occupied').length;
   const reservedTablesCount = tables.filter((t) => t.status === 'Reserved').length;
   const upcomingBookingsCount = bookings.filter((b) => b.status === 'Confirmed' || b.status === 'Pending').length;
+
+  const filteredQueueOrders = orders.filter((ord) => {
+    if (orderPaymentFilter === 'Unpaid') return ord.paymentStatus !== 'Paid';
+    if (orderPaymentFilter === 'Paid') return ord.paymentStatus === 'Paid';
+    return true;
+  });
+
+  const filteredBillingOrders = orders.filter((ord) => {
+    if (billingFilter === 'Unpaid') return ord.paymentStatus !== 'Paid';
+    if (billingFilter === 'Paid') return ord.paymentStatus === 'Paid';
+    return true;
+  });
+
+  const buildFallbackReceipt = (order) => ({
+    id: `rcpt-${order.id}`,
+    receiptNumber: `RCP-${tenantId.slice(0, 2).toUpperCase()}-${order.orderNumber}`,
+    transactionId: `${order.paymentMethod || 'UPI'}-${order.orderNumber}`,
+    cafeId: tenantId,
+    orderId: order.id,
+    orderNumber: order.orderNumber,
+    tableLabel: order.tableLabel,
+    customerName: order.customerName,
+    amount: order.total,
+    subtotal: order.subtotal,
+    tax: order.tax,
+    method: order.paymentMethod || 'UPI',
+    collectedBy: session?.name || 'Counter Cashier',
+    items: order.items,
+    paidAt: order.createdAt,
+  });
+
+  const handleQuickPayOrder = (order) => {
+    const method = rowPaymentMethod[order.id] || 'UPI';
+    const payment = recordOrderPayment(tenantId, order.id, method, session?.name || 'Cafe Admin', true);
+    if (payment) setReceiptPayment(payment);
+  };
 
   const handleLogout = () => {
     logout();
@@ -1398,89 +1441,170 @@ export function CafeAdminDashboardPage() {
             {activeTab === 'orders' && (
               <div className="space-y-6">
                 <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-4">
-                  <div>
-                    <h3 className="font-display text-lg font-bold text-[#3B2314]">
-                      Active & Completed Orders Queue
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Advance preparation steps or click Inspect to collect Cash / UPI / Card
-                      payment and print receipt.
-                    </p>
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#3B2314]">
+                        Active &amp; Completed Orders Queue
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Mark orders Paid or Unpaid directly, filter unpaid bills, or inspect details to print receipts.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#FAF6F1] p-1 border border-amber-200">
+                      {[
+                        { key: 'All', label: `All (${orders.length})` },
+                        { key: 'Unpaid', label: `Unpaid (${unpaidOrders.length} · ${formatRupees(unpaidTotal)})` },
+                        { key: 'Paid', label: `Paid (${paidOrders.length} · ${formatRupees(dailyRevenue)})` },
+                      ].map((tabOpt) => (
+                        <button
+                          key={tabOpt.key}
+                          type="button"
+                          onClick={() => setOrderPaymentFilter(tabOpt.key)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            orderPaymentFilter === tabOpt.key
+                              ? 'bg-[#3B2314] text-white'
+                              : 'text-[#3B2314] hover:bg-amber-100'
+                          }`}
+                        >
+                          {tabOpt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div className="overflow-x-auto">
                     <table className="min-w-full divide-y divide-slate-200 text-sm text-left">
                       <thead className="text-xs uppercase text-slate-500 bg-[#FAF6F1]">
                         <tr>
-                          <th className="px-3 py-3">Order & Time</th>
+                          <th className="px-3 py-3">Order &amp; Time</th>
                           <th className="px-3 py-3">Table / Guest</th>
                           <th className="px-3 py-3">Ordered Items</th>
                           <th className="px-3 py-3">Total</th>
                           <th className="px-3 py-3">Kitchen Status</th>
                           <th className="px-3 py-3">Payment</th>
-                          <th className="px-3 py-3 text-right">Actions</th>
+                          <th className="px-3 py-3 text-right">Billing Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {orders.map((ord) => (
-                          <tr key={ord.id} className="hover:bg-amber-50/40">
-                            <td className="px-3 py-3 font-semibold text-[#3B2314]">
-                              {ord.orderNumber}
-                              <span className="block text-[11px] font-normal text-slate-500">
-                                {formatShortTime(ord.createdAt)}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3">
-                              <p className="font-medium text-slate-900">
-                                {ord.tableLabel} · {ord.customerName}
-                              </p>
-                              <p className="text-[11px] text-slate-500">
-                                {ord.source} · {ord.waiterName}
-                              </p>
-                            </td>
-                            <td className="px-3 py-3 text-xs text-slate-700 max-w-xs">
-                              {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
-                              {ord.notes && (
-                                <p className="mt-1 text-[11px] text-amber-800 font-medium">
-                                  Note: {ord.notes}
-                                </p>
-                              )}
-                            </td>
-                            <td className="px-3 py-3 font-bold text-[#3B2314]">
-                              {formatRupees(ord.total)}
-                            </td>
-                            <td className="px-3 py-3">
-                              <select
-                                aria-label={`Status for ${ord.orderNumber}`}
-                                value={ord.status}
-                                onChange={(e) => updateOrderStatus(tenantId, ord.id, e.target.value)}
-                                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
-                              >
-                                <option value="New Order">New Order</option>
-                                <option value="Preparing">Preparing</option>
-                                <option value="Ready to Serve">Ready to Serve</option>
-                                <option value="Served">Served</option>
-                              </select>
-                            </td>
-                            <td className="px-3 py-3">
-                              <PlainStatusBadge label={ord.paymentStatus} />
-                              {ord.paymentMethod && (
-                                <span className="block text-[11px] text-slate-500 mt-0.5">
-                                  {ord.paymentMethod}
+                        {filteredQueueOrders.map((ord) => {
+                          const chosenMethod = rowPaymentMethod[ord.id] || 'UPI';
+                          const matchedPayment = payments.find((p) => p.orderId === ord.id);
+                          return (
+                            <tr key={ord.id} className="hover:bg-amber-50/40">
+                              <td className="px-3 py-3 font-semibold text-[#3B2314]">
+                                {ord.orderNumber}
+                                <span className="block text-[11px] font-normal text-slate-500">
+                                  {formatShortTime(ord.createdAt)}
                                 </span>
-                              )}
-                            </td>
-                            <td className="px-3 py-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() => setInspectedOrderId(ord.id)}
-                                className="rounded-xl bg-[#3B2314] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#52301B]"
-                              >
-                                {ord.paymentStatus === 'Paid' ? 'View Order' : 'Bill & Pay'}
-                              </button>
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="font-medium text-slate-900">
+                                  {ord.tableLabel} · {ord.customerName}
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  {ord.source} · {ord.waiterName}
+                                </p>
+                              </td>
+                              <td className="px-3 py-3 text-xs text-slate-700 max-w-xs">
+                                {ord.items.map((i) => `${i.quantity}x ${i.name}`).join(', ')}
+                                {ord.notes && (
+                                  <p className="mt-1 text-[11px] text-amber-800 font-medium">
+                                    Note: {ord.notes}
+                                  </p>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 font-bold text-[#3B2314]">
+                                {formatRupees(ord.total)}
+                              </td>
+                              <td className="px-3 py-3">
+                                <select
+                                  aria-label={`Status for ${ord.orderNumber}`}
+                                  value={ord.status}
+                                  onChange={(e) => updateOrderStatus(tenantId, ord.id, e.target.value)}
+                                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+                                >
+                                  <option value="New Order">New Order</option>
+                                  <option value="Preparing">Preparing</option>
+                                  <option value="Ready to Serve">Ready to Serve</option>
+                                  <option value="Served">Served</option>
+                                </select>
+                              </td>
+                              <td className="px-3 py-3">
+                                <PlainStatusBadge label={ord.paymentStatus} />
+                                {ord.paymentMethod && (
+                                  <span className="block text-[11px] text-slate-500 mt-0.5">
+                                    {ord.paymentMethod}
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  {ord.paymentStatus !== 'Paid' ? (
+                                    <>
+                                      <select
+                                        aria-label={`Mode for ${ord.orderNumber}`}
+                                        value={chosenMethod}
+                                        onChange={(e) =>
+                                          setRowPaymentMethod((prev) => ({
+                                            ...prev,
+                                            [ord.id]: e.target.value,
+                                          }))
+                                        }
+                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
+                                      >
+                                        {PAYMENT_METHODS.map((m) => (
+                                          <option key={m} value={m}>
+                                            {m}
+                                          </option>
+                                        ))}
+                                      </select>
+                                      <button
+                                        type="button"
+                                        onClick={() => handleQuickPayOrder(ord)}
+                                        className="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                                      >
+                                        Mark Paid
+                                      </button>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setReceiptPayment(matchedPayment || buildFallbackReceipt(ord))
+                                        }
+                                        className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                                      >
+                                        Receipt
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => markOrderUnpaid(tenantId, ord.id)}
+                                        className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                      >
+                                        Mark Unpaid
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectedOrderId(ord.id)}
+                                    className="rounded-xl bg-[#3B2314] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#52301B]"
+                                  >
+                                    {ord.paymentStatus === 'Paid' ? 'Details' : 'Bill & Pay'}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredQueueOrders.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-10 text-center text-sm text-slate-500">
+                              No matching {orderPaymentFilter.toLowerCase()} orders found.
                             </td>
                           </tr>
-                        ))}
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -1862,75 +1986,176 @@ export function CafeAdminDashboardPage() {
             )}
 
             {activeTab === 'payments' && (
-              <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="font-display text-lg font-bold text-[#3B2314]">
-                      Payment History & Receipts
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Complete transaction history across Cash, UPI, and Card payments in ₹.
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-5 shadow-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+                      Total Paid Revenue
+                    </p>
+                    <p className="mt-1.5 font-display text-3xl font-bold text-emerald-950">
+                      {formatRupees(dailyRevenue)}
+                    </p>
+                    <p className="mt-1 text-xs text-emerald-800">
+                      {paidOrders.length} Paid Bills · {payments.length} Receipts
                     </p>
                   </div>
-                  <div className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-bold text-emerald-900">
-                    <IndianRupee className="h-4 w-4" />
-                    Total Collected: {formatRupees(dailyRevenue)}
+
+                  <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-5 shadow-sm">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-rose-800">
+                      Pending Unpaid Bills
+                    </p>
+                    <p className="mt-1.5 font-display text-3xl font-bold text-rose-950">
+                      {formatRupees(unpaidTotal)}
+                    </p>
+                    <p className="mt-1 text-xs text-rose-800">
+                      {unpaidOrders.length} Unpaid Orders awaiting payment
+                    </p>
                   </div>
                 </div>
 
-                <div className="overflow-x-auto">
-                  <table className="min-w-full divide-y divide-slate-200 text-sm text-left">
-                    <thead className="text-xs uppercase text-slate-500 bg-[#FAF6F1]">
-                      <tr>
-                        <th className="px-3 py-3">Receipt Number</th>
-                        <th className="px-3 py-3">Transaction ID</th>
-                        <th className="px-3 py-3">Order & Table</th>
-                        <th className="px-3 py-3">Mode</th>
-                        <th className="px-3 py-3">Amount</th>
-                        <th className="px-3 py-3">Timestamp</th>
-                        <th className="px-3 py-3 text-right">Receipt</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {payments.map((pay) => (
-                        <tr key={pay.id} className="hover:bg-amber-50/40">
-                          <td className="px-3 py-3 font-semibold text-[#3B2314]">
-                            {pay.receiptNumber}
-                          </td>
-                          <td className="px-3 py-3 font-mono text-xs text-slate-600">
-                            {pay.transactionId}
-                          </td>
-                          <td className="px-3 py-3">
-                            <p className="font-medium text-slate-900">
-                              {pay.orderNumber} · {pay.tableLabel}
-                            </p>
-                            <p className="text-xs text-slate-500">{pay.customerName}</p>
-                          </td>
-                          <td className="px-3 py-3">
-                            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800">
-                              {pay.method}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3 font-bold text-emerald-800">
-                            {formatRupees(pay.amount)}
-                          </td>
-                          <td className="px-3 py-3 text-xs text-slate-500">
-                            {formatDateTime(pay.paidAt)}
-                          </td>
-                          <td className="px-3 py-3 text-right">
-                            <button
-                              type="button"
-                              onClick={() => setReceiptPayment(pay)}
-                              className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                            >
-                              <Receipt className="h-3.5 w-3.5" />
-                              View Receipt
-                            </button>
-                          </td>
-                        </tr>
+                <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#3B2314]">
+                        Billing Management &amp; Payment History
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Switch any order between Paid and Unpaid, collect Cash / UPI / Card payments, and view or print receipts.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#FAF6F1] p-1 border border-amber-200">
+                      {[
+                        { key: 'All', label: `All Bills (${orders.length})` },
+                        { key: 'Unpaid', label: `Unpaid (${unpaidOrders.length})` },
+                        { key: 'Paid', label: `Paid (${paidOrders.length})` },
+                      ].map((opt) => (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setBillingFilter(opt.key)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            billingFilter === opt.key
+                              ? 'bg-[#3B2314] text-white'
+                              : 'text-[#3B2314] hover:bg-amber-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
                       ))}
-                    </tbody>
-                  </table>
+                    </div>
+                  </div>
+
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-200 text-sm text-left">
+                      <thead className="text-xs uppercase text-slate-500 bg-[#FAF6F1]">
+                        <tr>
+                          <th className="px-3 py-3">Order &amp; Receipt</th>
+                          <th className="px-3 py-3">Table &amp; Customer</th>
+                          <th className="px-3 py-3">Payment Status</th>
+                          <th className="px-3 py-3">Payment Mode</th>
+                          <th className="px-3 py-3">Amount</th>
+                          <th className="px-3 py-3">Timestamp</th>
+                          <th className="px-3 py-3 text-right">Billing Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filteredBillingOrders.map((ord) => {
+                          const matchedPayment = payments.find((p) => p.orderId === ord.id);
+                          const chosenMethod = rowPaymentMethod[ord.id] || 'UPI';
+                          return (
+                            <tr key={ord.id} className="hover:bg-amber-50/40">
+                              <td className="px-3 py-3">
+                                <p className="font-semibold text-[#3B2314]">{ord.orderNumber}</p>
+                                <p className="font-mono text-[11px] text-slate-500">
+                                  {matchedPayment?.receiptNumber || 'Not settled yet'}
+                                </p>
+                              </td>
+                              <td className="px-3 py-3">
+                                <p className="font-medium text-slate-900">
+                                  {ord.tableLabel} · {ord.customerName}
+                                </p>
+                                <p className="text-xs text-slate-500">{ord.source}</p>
+                              </td>
+                              <td className="px-3 py-3">
+                                <PlainStatusBadge label={ord.paymentStatus} />
+                              </td>
+                              <td className="px-3 py-3">
+                                {ord.paymentStatus === 'Paid' ? (
+                                  <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                                    {ord.paymentMethod || matchedPayment?.method || 'UPI'}
+                                  </span>
+                                ) : (
+                                  <select
+                                    aria-label={`Payment method for ${ord.orderNumber}`}
+                                    value={chosenMethod}
+                                    onChange={(e) =>
+                                      setRowPaymentMethod((prev) => ({
+                                        ...prev,
+                                        [ord.id]: e.target.value,
+                                      }))
+                                    }
+                                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-800"
+                                  >
+                                    {PAYMENT_METHODS.map((m) => (
+                                      <option key={m} value={m}>
+                                        {m}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </td>
+                              <td className="px-3 py-3 font-bold text-[#3B2314]">
+                                {formatRupees(ord.total)}
+                              </td>
+                              <td className="px-3 py-3 text-xs text-slate-500">
+                                {formatDateTime(matchedPayment?.paidAt || ord.createdAt)}
+                              </td>
+                              <td className="px-3 py-3 text-right">
+                                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                                  {ord.paymentStatus !== 'Paid' ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleQuickPayOrder(ord)}
+                                      className="inline-flex items-center gap-1 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                                    >
+                                      Mark Paid
+                                    </button>
+                                  ) : (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setReceiptPayment(matchedPayment || buildFallbackReceipt(ord))
+                                        }
+                                        className="inline-flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                                      >
+                                        <Receipt className="h-3.5 w-3.5" />
+                                        View Receipt
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => markOrderUnpaid(tenantId, ord.id)}
+                                        className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                                      >
+                                        Mark Unpaid
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                        {filteredBillingOrders.length === 0 && (
+                          <tr>
+                            <td colSpan={7} className="px-3 py-10 text-center text-sm text-slate-500">
+                              No {billingFilter.toLowerCase()} bills found.
+                            </td>
+                          </tr>
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               </div>
             )}
@@ -2066,18 +2291,28 @@ export function CafeAdminDashboardPage() {
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  const matchedPayment = payments.find((p) => p.orderId === inspectedOrder.id);
-                  setInspectedOrderId(null);
-                  if (matchedPayment) setReceiptPayment(matchedPayment);
-                }}
-                className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] py-2.5 text-sm font-semibold text-white hover:bg-[#52301B]"
-              >
-                <Receipt className="h-4 w-4" />
-                Open Payment Receipt
-              </button>
+              <div className="space-y-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const matchedPayment = payments.find((p) => p.orderId === inspectedOrder.id);
+                    const targetReceipt = matchedPayment || buildFallbackReceipt(inspectedOrder);
+                    setInspectedOrderId(null);
+                    setReceiptPayment(targetReceipt);
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] py-2.5 text-sm font-semibold text-white hover:bg-[#52301B]"
+                >
+                  <Receipt className="h-4 w-4" />
+                  Open Payment Receipt
+                </button>
+                <button
+                  type="button"
+                  onClick={() => markOrderUnpaid(tenantId, inspectedOrder.id)}
+                  className="w-full rounded-xl border border-rose-200 bg-rose-50 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+                >
+                  Mark Order as Unpaid
+                </button>
+              </div>
             )}
           </div>
         )}

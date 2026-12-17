@@ -29,10 +29,12 @@ export function StaffDashboardPage() {
     updateOrderStatus,
     updateTableStatus,
     recordOrderPayment,
+    markOrderUnpaid,
     updateBookingStatus,
   } = useCafePlatform();
 
   const [tab, setTab] = useState('waiter'); // 'waiter' | 'queue' | 'schedule'
+  const [queuePaymentFilter, setQueuePaymentFilter] = useState('All'); // 'All' | 'Unpaid' | 'Paid'
   const [settleOrderMethod, setSettleOrderMethod] = useState({});
   const [receiptPayment, setReceiptPayment] = useState(null);
 
@@ -90,6 +92,16 @@ export function StaffDashboardPage() {
     }
     return orders;
   }, [isStaffRestricted, orders, liveAssignedTables]);
+
+  const filteredQueueOrders = useMemo(() => {
+    if (queuePaymentFilter === 'Unpaid') {
+      return visibleOrders.filter((o) => o.paymentStatus !== 'Paid');
+    }
+    if (queuePaymentFilter === 'Paid') {
+      return visibleOrders.filter((o) => o.paymentStatus === 'Paid');
+    }
+    return visibleOrders;
+  }, [visibleOrders, queuePaymentFilter]);
 
   const visibleBookings = useMemo(() => {
     if (isStaffRestricted) {
@@ -394,15 +406,58 @@ export function StaffDashboardPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-slate-600">
-                Showing {visibleOrders.length} orders for{' '}
+                Showing {filteredQueueOrders.length} orders for{' '}
                 {isStaffRestricted ? 'your assigned tables only' : 'all cafe tables'}.
               </p>
+              <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 border border-amber-200">
+                {[
+                  { key: 'All', label: `All (${visibleOrders.length})` },
+                  {
+                    key: 'Unpaid',
+                    label: `Unpaid (${visibleOrders.filter((o) => o.paymentStatus !== 'Paid').length})`,
+                  },
+                  {
+                    key: 'Paid',
+                    label: `Paid (${visibleOrders.filter((o) => o.paymentStatus === 'Paid').length})`,
+                  },
+                ].map((opt) => (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setQueuePaymentFilter(opt.key)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                      queuePaymentFilter === opt.key
+                        ? 'bg-[#3B2314] text-white'
+                        : 'text-[#3B2314] hover:bg-amber-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-              {visibleOrders.map((order) => {
+              {filteredQueueOrders.map((order) => {
                 const chosenMethod = settleOrderMethod[order.id] || 'UPI';
                 const matchingPayment = payments.find((p) => p.orderId === order.id);
+                const fallbackReceipt = {
+                  id: `rcpt-${order.id}`,
+                  receiptNumber: `RCP-${resolvedKey.slice(0, 2).toUpperCase()}-${order.orderNumber}`,
+                  transactionId: `${order.paymentMethod || 'UPI'}-${order.orderNumber}`,
+                  cafeId: resolvedKey,
+                  orderId: order.id,
+                  orderNumber: order.orderNumber,
+                  tableLabel: order.tableLabel,
+                  customerName: order.customerName,
+                  amount: order.total,
+                  subtotal: order.subtotal,
+                  tax: order.tax,
+                  method: order.paymentMethod || 'UPI',
+                  collectedBy: session.name,
+                  items: order.items,
+                  paidAt: order.createdAt,
+                };
 
                 return (
                   <div
@@ -497,25 +552,32 @@ export function StaffDashboardPage() {
                           </button>
                         </div>
                       ) : (
-                        matchingPayment && (
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => setReceiptPayment(matchingPayment)}
-                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                            onClick={() => setReceiptPayment(matchingPayment || fallbackReceipt)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 py-2 px-3 text-xs font-semibold text-amber-950 hover:bg-amber-100"
                           >
                             <Receipt className="h-3.5 w-3.5" />
-                            View Paid Receipt ({matchingPayment.receiptNumber})
+                            View Paid Receipt ({(matchingPayment || fallbackReceipt).receiptNumber})
                           </button>
-                        )
+                          <button
+                            type="button"
+                            onClick={() => markOrderUnpaid(resolvedKey, order.id)}
+                            className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+                          >
+                            Mark Unpaid
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
                 );
               })}
 
-              {visibleOrders.length === 0 && (
+              {filteredQueueOrders.length === 0 && (
                 <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-white p-10 text-center text-sm text-slate-500">
-                  No active orders on your assigned tables yet.
+                  No {queuePaymentFilter === 'All' ? '' : `${queuePaymentFilter.toLowerCase()} `}orders on your assigned tables yet.
                 </div>
               )}
             </div>

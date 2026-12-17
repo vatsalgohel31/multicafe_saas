@@ -961,63 +961,137 @@ export function CafePlatformProvider({ children }) {
   );
 
   const recordOrderPayment = useCallback(
-    (tenantId, orderId, method = 'UPI', collectedBy = 'Counter Cashier', freeTable = false) => {
-      let generatedPayment = null;
-      commitState((prev) => {
-        const orders = prev.ordersByCafe[tenantId] || [];
-        const target = orders.find((o) => o.id === orderId);
-        if (!target || target.paymentStatus === 'Paid') return prev;
+    (tenantId, orderId, method = 'UPI', collectedBy = 'Counter Cashier', freeTable = true) => {
+      const matchedCafe = findMatchingCafe(state.cafes, tenantId);
+      const targetKey = matchedCafe?.tenantId || tenantId;
+      const latestState = state.ordersByCafe?.[targetKey] ? state : readStoredState();
+      const orders = latestState.ordersByCafe?.[targetKey] || [];
+      const existingPayments = latestState.paymentsByCafe?.[targetKey] || [];
+      const target = orders.find((o) => o.id === orderId);
 
-        const paidAt = new Date().toISOString();
-        generatedPayment = {
-          id: `${tenantId}-pay-${Date.now()}`,
-          receiptNumber: `RCP-${tenantId.slice(0, 2).toUpperCase()}-${Math.floor(202700 + Math.random() * 79000)}`,
-          transactionId: generateTxnId(method),
-          cafeId: tenantId,
-          orderId: target.id,
-          orderNumber: target.orderNumber,
-          tableLabel: target.tableLabel,
-          customerName: target.customerName,
-          amount: target.total,
-          subtotal: target.subtotal,
-          tax: target.tax,
-          method,
-          collectedBy,
-          items: target.items,
-          paidAt,
-        };
+      if (!target) return null;
+      if (target.paymentStatus === 'Paid') {
+        return existingPayments.find((p) => p.orderId === target.id) || null;
+      }
+
+      const paidAt = new Date().toISOString();
+      const generatedPayment = {
+        id: `${targetKey}-pay-${Date.now()}`,
+        receiptNumber: `RCP-${targetKey.slice(0, 2).toUpperCase()}-${Math.floor(202700 + Math.random() * 79000)}`,
+        transactionId: generateTxnId(method),
+        cafeId: targetKey,
+        orderId: target.id,
+        orderNumber: target.orderNumber,
+        tableLabel: target.tableLabel,
+        customerName: target.customerName,
+        amount: target.total,
+        subtotal: target.subtotal,
+        tax: target.tax,
+        method,
+        collectedBy,
+        items: target.items,
+        paidAt,
+      };
+
+      commitState((prev) => {
+        const prevOrders = prev.ordersByCafe[targetKey] || [];
+        const prevPayments = prev.paymentsByCafe[targetKey] || [];
+        const nextOrders = prevOrders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentStatus: 'Paid',
+                paymentMethod: method,
+                status: o.status === 'New Order' ? 'Served' : o.status,
+              }
+            : o
+        );
+        const alreadyHasReceipt = prevPayments.some((p) => p.orderId === orderId);
+        const hasOtherUnpaidForTable =
+          Number(target.tableNumber) > 0 &&
+          nextOrders.some(
+            (o) =>
+              o.id !== orderId &&
+              Number(o.tableNumber) === Number(target.tableNumber) &&
+              o.paymentStatus !== 'Paid'
+          );
 
         return {
           ...prev,
           ordersByCafe: {
             ...prev.ordersByCafe,
-            [tenantId]: orders.map((o) =>
-              o.id === orderId
-                ? {
-                    ...o,
-                    paymentStatus: 'Paid',
-                    paymentMethod: method,
-                    status: o.status === 'New Order' ? 'Served' : o.status,
-                  }
-                : o
-            ),
+            [targetKey]: nextOrders,
           },
-          paymentsByCafe: {
-            ...prev.paymentsByCafe,
-            [tenantId]: [generatedPayment, ...(prev.paymentsByCafe[tenantId] || [])],
-          },
+          paymentsByCafe: alreadyHasReceipt
+            ? prev.paymentsByCafe
+            : {
+                ...prev.paymentsByCafe,
+                [targetKey]: [generatedPayment, ...prevPayments],
+              },
           tablesByCafe:
-            freeTable && target.tableNumber > 0
+            freeTable && Number(target.tableNumber) > 0 && !hasOtherUnpaidForTable
               ? {
                   ...prev.tablesByCafe,
-                  [tenantId]: (prev.tablesByCafe[tenantId] || []).map((t) =>
-                    t.number === target.tableNumber ? { ...t, status: 'Available' } : t
+                  [targetKey]: (prev.tablesByCafe[targetKey] || []).map((t) =>
+                    Number(t.number) === Number(target.tableNumber)
+                      ? { ...t, status: 'Available' }
+                      : t
                   ),
                 }
               : prev.tablesByCafe,
         };
       });
+
       return generatedPayment;
+    },
+    [state, commitState]
+  );
+
+  const markOrderUnpaid = useCallback(
+    (tenantId, orderId) => {
+      commitState((prev) => {
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        const orders = prev.ordersByCafe[targetKey] || [];
+        const target = orders.find((o) => o.id === orderId);
+        if (!target) return prev;
+
+        const nextOrders = orders.map((o) =>
+          o.id === orderId
+            ? {
+                ...o,
+                paymentStatus: 'Unpaid',
+                paymentMethod: null,
+              }
+            : o
+        );
+        const nextPayments = (prev.paymentsByCafe[targetKey] || []).filter(
+          (p) => p.orderId !== orderId
+        );
+
+        return {
+          ...prev,
+          ordersByCafe: {
+            ...prev.ordersByCafe,
+            [targetKey]: nextOrders,
+          },
+          paymentsByCafe: {
+            ...prev.paymentsByCafe,
+            [targetKey]: nextPayments,
+          },
+          tablesByCafe:
+            Number(target.tableNumber) > 0
+              ? {
+                  ...prev.tablesByCafe,
+                  [targetKey]: (prev.tablesByCafe[targetKey] || []).map((t) =>
+                    Number(t.number) === Number(target.tableNumber) && t.status === 'Available'
+                      ? { ...t, status: 'Occupied' }
+                      : t
+                  ),
+                }
+              : prev.tablesByCafe,
+        };
+      });
     },
     [commitState]
   );
@@ -1184,6 +1258,7 @@ export function CafePlatformProvider({ children }) {
       placeOrder,
       updateOrderStatus,
       recordOrderPayment,
+      markOrderUnpaid,
       createBooking,
       updateBookingAssignment,
       updateBookingStatus,
@@ -1212,6 +1287,7 @@ export function CafePlatformProvider({ children }) {
       placeOrder,
       updateOrderStatus,
       recordOrderPayment,
+      markOrderUnpaid,
       createBooking,
       updateBookingAssignment,
       updateBookingStatus,
