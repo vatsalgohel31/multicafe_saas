@@ -9,6 +9,8 @@ import {
   Copy,
   CreditCard,
   ExternalLink,
+  Eye,
+  EyeOff,
   IndianRupee,
   LayoutDashboard,
   LogOut,
@@ -125,6 +127,7 @@ export function CafeAdminDashboardPage() {
   const [staffDrawerOpen, setStaffDrawerOpen] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
   const [staffFormError, setStaffFormError] = useState('');
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
   const [bookingFormError, setBookingFormError] = useState('');
 
   const [receiptPayment, setReceiptPayment] = useState(null);
@@ -264,12 +267,14 @@ export function CafeAdminDashboardPage() {
 
   const openAddStaff = () => {
     setStaffFormError('');
+    setShowStaffPassword(false);
     setStaffForm({ ...EMPTY_STAFF_FORM, password: '' });
     setStaffDrawerOpen(true);
   };
 
   const openEditStaff = (member) => {
     setStaffFormError('');
+    setShowStaffPassword(false);
     setStaffForm({ ...member, password: '' });
     setStaffDrawerOpen(true);
   };
@@ -323,6 +328,7 @@ export function CafeAdminDashboardPage() {
 
     upsertStaff(tenantId, staffForm);
     setStaffDrawerOpen(false);
+    setShowStaffPassword(false);
   };
 
   const handleCreateWalkInBooking = (e) => {
@@ -1775,7 +1781,10 @@ export function CafeAdminDashboardPage() {
       {/* Off-Canvas Drawer: Add / Edit Staff Member */}
       <OffCanvasDrawer
         open={staffDrawerOpen}
-        onClose={() => setStaffDrawerOpen(false)}
+        onClose={() => {
+          setStaffDrawerOpen(false);
+          setShowStaffPassword(false);
+        }}
         title={staffForm.id ? `Edit ${staffForm.name}` : 'Add Staff Member'}
         subtitle="Create waiter or cashier credentials for Staff Login"
         headerTone="espresso"
@@ -1826,19 +1835,33 @@ export function CafeAdminDashboardPage() {
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
+              <label
+                htmlFor="staff-password-input"
+                className="block text-xs font-semibold text-slate-700"
+              >
                 {staffForm.id ? 'New Password (Optional)' : 'Password *'}
               </label>
-              <input
-                type="password"
-                autoComplete="new-password"
-                value={staffForm.password}
-                onChange={(e) => setStaffForm((p) => ({ ...p, password: e.target.value }))}
-                placeholder={staffForm.id ? 'Leave blank to keep existing' : 'Min 6 characters'}
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
+              <div className="relative">
+                <input
+                  id="staff-password-input"
+                  type={showStaffPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  value={staffForm.password}
+                  onChange={(e) => setStaffForm((p) => ({ ...p, password: e.target.value }))}
+                  placeholder={staffForm.id ? 'Leave blank to keep existing' : 'Min 6 characters'}
+                  className="w-full rounded-xl border border-slate-300 pl-3.5 pr-10 py-2.5 text-sm focus:border-amber-600 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowStaffPassword((prev) => !prev)}
+                  aria-label={showStaffPassword ? 'Hide staff password' : 'Show staff password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showStaffPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
             </div>
             <div className="space-y-1">
               <label className="block text-xs font-semibold text-slate-700">Role Title</label>
