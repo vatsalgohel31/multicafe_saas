@@ -50,6 +50,11 @@ function reconcilePlatformState(parsed) {
         ...member,
         email: String(member.email || '').trim().toLowerCase(),
         password: String(member.password || '').trim(),
+        assignedTables: Array.isArray(member.assignedTables)
+          ? [...new Set(member.assignedTables.map(Number).filter((n) => n >= 1))].sort(
+              (a, b) => a - b
+            )
+          : [],
         active: member.active ?? true,
       }));
     } else if (defaults.staffByCafe[key]) {
@@ -327,7 +332,7 @@ export function CafePlatformProvider({ children }) {
         {
           id: `${baseSlug}-staff-1`,
           name: payload.starterStaffName?.trim() || 'Floor Waiter',
-          email: payload.starterStaffEmail?.trim() || `waiter@${baseSlug.replace(/-/g, '')}.com`,
+          email: (payload.starterStaffEmail?.trim() || `waiter@${baseSlug.replace(/-/g, '')}.com`).toLowerCase(),
           password: payload.starterStaffPassword || 'staff123',
           role: 'Waiter',
           assignedTables: [1, 2, 3, 4],
@@ -372,7 +377,11 @@ export function CafePlatformProvider({ children }) {
       const starterTables = createStarterTablesForNewCafe(
         baseSlug,
         starterStaff.map((s) => s.id)
-      );
+      ).map((t) => ({
+        ...t,
+        assignedStaffId:
+          starterStaff.find((s) => s.assignedTables.includes(t.number))?.id || t.assignedStaffId,
+      }));
 
       commitState((prev) => ({
         ...prev,

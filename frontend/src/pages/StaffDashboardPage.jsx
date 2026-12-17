@@ -33,8 +33,6 @@ export function StaffDashboardPage() {
   } = useCafePlatform();
 
   const [tab, setTab] = useState('waiter'); // 'waiter' | 'queue' | 'schedule'
-  const [tableScope, setTableScope] = useState('assigned'); // 'assigned' | 'all'
-  const [queueScope, setQueueScope] = useState('all'); // 'assigned' | 'all'
   const [settleOrderMethod, setSettleOrderMethod] = useState({});
   const [receiptPayment, setReceiptPayment] = useState(null);
 
@@ -46,6 +44,8 @@ export function StaffDashboardPage() {
   const orders = state.ordersByCafe[resolvedKey] || [];
   const bookings = state.bookingsByCafe[resolvedKey] || [];
   const payments = state.paymentsByCafe[resolvedKey] || [];
+
+  const isStaffRestricted = session?.role === 'CAFE_STAFF';
 
   // Read assigned tables live from store so admin table updates across old & new cafes reflect immediately
   const liveStaffMember = useMemo(() => {
@@ -62,25 +62,59 @@ export function StaffDashboardPage() {
 
   const liveAssignedTables = useMemo(() => {
     if (!session) return [];
-    if (session.role === 'CAFE_STAFF') {
-      const assigned = liveStaffMember?.assignedTables || session.assignedTables || [];
-      return assigned.length > 0 ? assigned : tables.map((t) => t.number);
+    if (isStaffRestricted) {
+      const rawAssigned = liveStaffMember
+        ? liveStaffMember.assignedTables
+        : session.assignedTables;
+      return [
+        ...new Set(
+          (Array.isArray(rawAssigned) ? rawAssigned : [])
+            .map((n) => Number(n))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        ),
+      ].sort((a, b) => a - b);
     }
-    return tables.map((t) => t.number);
-  }, [session, liveStaffMember, tables]);
+    return tables.map((t) => Number(t.number)).sort((a, b) => a - b);
+  }, [session, isStaffRestricted, liveStaffMember, tables]);
+
+  const visibleTables = useMemo(() => {
+    if (isStaffRestricted) {
+      return tables.filter((t) => liveAssignedTables.includes(Number(t.number)));
+    }
+    return tables;
+  }, [isStaffRestricted, tables, liveAssignedTables]);
+
+  const visibleOrders = useMemo(() => {
+    if (isStaffRestricted) {
+      return orders.filter((o) => liveAssignedTables.includes(Number(o.tableNumber)));
+    }
+    return orders;
+  }, [isStaffRestricted, orders, liveAssignedTables]);
+
+  const visibleBookings = useMemo(() => {
+    if (isStaffRestricted) {
+      return bookings.filter(
+        (b) => !b.preferredTable || liveAssignedTables.includes(Number(b.preferredTable))
+      );
+    }
+    return bookings;
+  }, [isStaffRestricted, bookings, liveAssignedTables]);
 
   const [selectedTableNumber, setSelectedTableNumber] = useState(
-    () => liveAssignedTables[0] || tables[0]?.number || 1
+    () => visibleTables[0]?.number || 0
   );
 
   useEffect(() => {
-    if (
-      tables.length > 0 &&
-      !tables.some((t) => t.number === Number(selectedTableNumber))
-    ) {
-      setSelectedTableNumber(liveAssignedTables[0] || tables[0].number);
+    if (visibleTables.length === 0) {
+      if (selectedTableNumber !== 0) {
+        setSelectedTableNumber(0);
+      }
+      return;
     }
-  }, [tables, selectedTableNumber, liveAssignedTables]);
+    if (!visibleTables.some((t) => Number(t.number) === Number(selectedTableNumber))) {
+      setSelectedTableNumber(visibleTables[0].number);
+    }
+  }, [visibleTables, selectedTableNumber]);
 
   const isAuthorized =
     session &&
@@ -95,16 +129,6 @@ export function StaffDashboardPage() {
   if (!cafe) {
     return <Navigate to="/" replace />;
   }
-
-  const visibleTables =
-    tableScope === 'assigned' && session.role === 'CAFE_STAFF' && liveAssignedTables.length > 0
-      ? tables.filter((t) => liveAssignedTables.includes(t.number))
-      : tables;
-
-  const visibleOrders =
-    queueScope === 'assigned' && liveAssignedTables.length > 0
-      ? orders.filter((o) => liveAssignedTables.includes(Number(o.tableNumber)))
-      : orders;
 
   const handleSettle = (order) => {
     const method = settleOrderMethod[order.id] || 'UPI';
@@ -126,9 +150,11 @@ export function StaffDashboardPage() {
               </h1>
               <p className="text-xs text-amber-200/85 truncate">
                 Signed in as {session.name} ({liveStaffMember?.role || session.staffRoleTitle || 'Staff'})
-                {liveAssignedTables.length > 0
-                  ? ` · Assigned: ${liveAssignedTables.map((n) => `Table ${n}`).join(', ')}`
-                  : ''}
+                {isStaffRestricted
+                  ? liveAssignedTables.length > 0
+                    ? ` · Assigned: ${liveAssignedTables.map((n) => `Table ${n}`).join(', ')}`
+                    : ' · No assigned tables yet'
+                  : ` · Viewing All ${tables.length} Cafe Tables`}
               </p>
             </div>
           </div>
@@ -185,7 +211,7 @@ export function StaffDashboardPage() {
           >
             <ClipboardList className="h-4 w-4" />
             Kitchen Screen &amp; Billing Counter (
-            {orders.filter((o) => o.paymentStatus === 'Unpaid' || o.status !== 'Served').length})
+            {visibleOrders.filter((o) => o.paymentStatus === 'Unpaid' || o.status !== 'Served').length})
           </button>
 
           <button
@@ -198,7 +224,7 @@ export function StaffDashboardPage() {
             }`}
           >
             <CalendarDays className="h-4 w-4" />
-            Table Bookings Schedule ({bookings.length})
+            Table Bookings Schedule ({visibleBookings.length})
           </button>
         </div>
 
@@ -209,117 +235,115 @@ export function StaffDashboardPage() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-sm font-bold text-[#3B2314]">
-                    Select &amp; Manage Tables
+                    {isStaffRestricted
+                      ? `Your Assigned Tables (${visibleTables.length})`
+                      : `All Cafe Tables (${visibleTables.length})`}
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Click any table card to take its order below or update table status directly.
+                    {isStaffRestricted
+                      ? 'Only tables assigned to you are visible here. Click any assigned table card to take its order or update its status.'
+                      : 'Click any table card to take its order below or update table status directly.'}
                   </p>
                 </div>
-
-                {session.role === 'CAFE_STAFF' && (
-                  <div className="flex items-center gap-1.5 rounded-xl bg-[#FAF6F1] p-1 border border-amber-200">
-                    <button
-                      type="button"
-                      onClick={() => setTableScope('assigned')}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        tableScope === 'assigned'
-                          ? 'bg-[#3B2314] text-white'
-                          : 'text-[#3B2314] hover:bg-amber-100'
-                      }`}
-                    >
-                      My Selected Tables ({liveAssignedTables.length})
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setTableScope('all')}
-                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                        tableScope === 'all'
-                          ? 'bg-[#3B2314] text-white'
-                          : 'text-[#3B2314] hover:bg-amber-100'
-                      }`}
-                    >
-                      All Tables ({tables.length})
-                    </button>
-                  </div>
+                {isStaffRestricted && liveAssignedTables.length > 0 && (
+                  <span className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-950">
+                    Assigned: {liveAssignedTables.map((n) => `Table ${n}`).join(', ')}
+                  </span>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                {visibleTables.map((t) => {
-                  const isMine = liveAssignedTables.includes(t.number);
-                  const isSelected = Number(selectedTableNumber) === t.number;
-                  const activeBill = orders.find(
-                    (o) => o.tableNumber === t.number && o.paymentStatus === 'Unpaid'
-                  );
+              {visibleTables.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-amber-300 bg-amber-50/60 p-6 text-center text-xs font-medium text-amber-900">
+                  No tables are assigned to your staff account yet. Ask your Cafe Admin to assign tables to you in Staff Management.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {visibleTables.map((t) => {
+                    const isMine = liveAssignedTables.includes(Number(t.number));
+                    const isSelected = Number(selectedTableNumber) === Number(t.number);
+                    const activeBill = orders.find(
+                      (o) => Number(o.tableNumber) === Number(t.number) && o.paymentStatus === 'Unpaid'
+                    );
 
-                  return (
-                    <div
-                      key={t.id}
-                      onClick={() => setSelectedTableNumber(t.number)}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          setSelectedTableNumber(t.number);
-                        }
-                      }}
-                      className={`cursor-pointer rounded-xl border p-3.5 transition space-y-2.5 ${
-                        isSelected
-                          ? 'border-[#3B2314] bg-amber-50 ring-2 ring-amber-500/40'
-                          : isMine
-                            ? 'border-amber-300 bg-[#FFFDF9] hover:border-amber-500'
-                            : 'border-slate-200 bg-slate-50/70 hover:border-amber-300'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-bold text-[#3B2314]">{t.label}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {t.seats} Seats · {t.zone}
-                          </p>
+                    return (
+                      <div
+                        key={t.id}
+                        onClick={() => setSelectedTableNumber(t.number)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedTableNumber(t.number);
+                          }
+                        }}
+                        className={`cursor-pointer rounded-xl border p-3.5 transition space-y-2.5 ${
+                          isSelected
+                            ? 'border-[#3B2314] bg-amber-50 ring-2 ring-amber-500/40'
+                            : isMine
+                              ? 'border-amber-300 bg-[#FFFDF9] hover:border-amber-500'
+                              : 'border-slate-200 bg-slate-50/70 hover:border-amber-300'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <p className="text-sm font-bold text-[#3B2314]">{t.label}</p>
+                            <p className="text-[11px] text-slate-500">
+                              {t.seats} Seats · {t.zone}
+                            </p>
+                          </div>
+                          <PlainStatusBadge label={t.status} />
                         </div>
-                        <PlainStatusBadge label={t.status} />
-                      </div>
 
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        {activeBill ? (
-                          <span className="font-semibold text-amber-900">
-                            Open: {formatRupees(activeBill.total)}
-                          </span>
-                        ) : (
-                          <span className="text-slate-400">
-                            {isMine ? 'Assigned to you' : 'Ready'}
-                          </span>
-                        )}
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          {activeBill ? (
+                            <span className="font-semibold text-amber-900">
+                              Open: {formatRupees(activeBill.total)}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">
+                              {isMine ? 'Assigned to you' : 'Ready'}
+                            </span>
+                          )}
 
-                        <select
-                          aria-label={`Change status for ${t.label}`}
-                          value={t.status}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => updateTableStatus(resolvedKey, t.number, e.target.value)}
-                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
-                        >
-                          <option value="Available">Available</option>
-                          <option value="Occupied">Occupied</option>
-                          <option value="Reserved">Reserved</option>
-                        </select>
+                          <select
+                            aria-label={`Change status for ${t.label}`}
+                            value={t.status}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => updateTableStatus(resolvedKey, t.number, e.target.value)}
+                            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                          >
+                            <option value="Available">Available</option>
+                            <option value="Occupied">Occupied</option>
+                            <option value="Reserved">Reserved</option>
+                          </select>
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             <QuickOrderPanel
-              tables={tables}
+              tables={visibleTables}
               menu={menu}
               mode="waiter"
+              strictAssignedOnly={isStaffRestricted}
               selectedTable={selectedTableNumber}
-              onSelectTable={setSelectedTableNumber}
+              onSelectTable={(num) => {
+                if (!isStaffRestricted || liveAssignedTables.includes(Number(num))) {
+                  setSelectedTableNumber(Number(num));
+                }
+              }}
               assignedTables={liveAssignedTables}
               operatorName={session.name}
-              onSubmitOrder={(payload) => placeOrder({ ...payload, tenantId: resolvedKey })}
+              onSubmitOrder={(payload) => {
+                if (isStaffRestricted && !liveAssignedTables.includes(Number(payload.tableNumber))) {
+                  return null;
+                }
+                return placeOrder({ ...payload, tenantId: resolvedKey });
+              }}
               onOrderPaidReceipt={(pay) => setReceiptPayment(pay)}
             />
           </div>
@@ -330,32 +354,8 @@ export function StaffDashboardPage() {
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-slate-600">
                 Showing {visibleOrders.length} orders for{' '}
-                {queueScope === 'assigned' ? 'your selected tables' : 'all tables'}.
+                {isStaffRestricted ? 'your assigned tables only' : 'all cafe tables'}.
               </p>
-              <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 border border-amber-200">
-                <button
-                  type="button"
-                  onClick={() => setQueueScope('assigned')}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    queueScope === 'assigned'
-                      ? 'bg-[#3B2314] text-white'
-                      : 'text-[#3B2314] hover:bg-amber-50'
-                  }`}
-                >
-                  My Selected Tables
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQueueScope('all')}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                    queueScope === 'all'
-                      ? 'bg-[#3B2314] text-white'
-                      : 'text-[#3B2314] hover:bg-amber-50'
-                  }`}
-                >
-                  All Cafe Orders
-                </button>
-              </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -474,7 +474,7 @@ export function StaffDashboardPage() {
 
               {visibleOrders.length === 0 && (
                 <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-white p-10 text-center text-sm text-slate-500">
-                  No active orders on your selected tables yet.
+                  No active orders on your assigned tables yet.
                 </div>
               )}
             </div>
@@ -487,7 +487,7 @@ export function StaffDashboardPage() {
               Customer Table Schedule
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {bookings.map((b) => (
+              {visibleBookings.map((b) => (
                 <div
                   key={b.id}
                   className="rounded-2xl border border-amber-200 bg-[#FFFDF9] p-4 space-y-3"
@@ -532,6 +532,11 @@ export function StaffDashboardPage() {
                   </div>
                 </div>
               ))}
+              {visibleBookings.length === 0 && (
+                <div className="col-span-full rounded-xl border border-dashed border-amber-200 py-8 text-center text-sm text-slate-500">
+                  No bookings scheduled for your assigned tables yet.
+                </div>
+              )}
             </div>
           </div>
         )}

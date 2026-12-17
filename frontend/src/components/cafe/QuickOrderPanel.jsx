@@ -13,12 +13,25 @@ export function QuickOrderPanel({
   selectedTable: controlledTable,
   onSelectTable,
   assignedTables = [],
+  strictAssignedOnly = false,
   operatorName = 'Staff',
   onSubmitOrder,
   onOrderPaidReceipt,
 }) {
+  const normalizedAssigned = useMemo(
+    () =>
+      (Array.isArray(assignedTables) ? assignedTables : [])
+        .map((n) => Number(n))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    [assignedTables]
+  );
+
   const [internalTable, setInternalTable] = useState(
-    mode === 'counter' ? 0 : defaultTableNumber || tables[0]?.number || 1
+    mode === 'counter'
+      ? 0
+      : strictAssignedOnly
+        ? normalizedAssigned[0] || tables[0]?.number || 0
+        : defaultTableNumber || tables[0]?.number || 1
   );
   const selectedTable = controlledTable !== undefined ? controlledTable : internalTable;
 
@@ -29,12 +42,15 @@ export function QuickOrderPanel({
   };
 
   useEffect(() => {
-    if (controlledTable === undefined && mode === 'waiter' && assignedTables.length > 0) {
+    if (controlledTable === undefined && mode === 'waiter' && normalizedAssigned.length > 0) {
       setInternalTable((prev) =>
-        tables.some((t) => t.number === prev) ? prev : assignedTables[0]
+        tables.some((t) => Number(t.number) === Number(prev)) &&
+        (!strictAssignedOnly || normalizedAssigned.includes(Number(prev)))
+          ? prev
+          : normalizedAssigned[0]
       );
     }
-  }, [controlledTable, mode, assignedTables, tables]);
+  }, [controlledTable, mode, normalizedAssigned, strictAssignedOnly, tables]);
 
   const [onlyMyTables, setOnlyMyTables] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('All');
@@ -48,11 +64,14 @@ export function QuickOrderPanel({
   const [orderError, setOrderError] = useState('');
 
   const displayedTables = useMemo(() => {
-    if (mode === 'waiter' && onlyMyTables && assignedTables.length > 0) {
-      return tables.filter((t) => assignedTables.includes(t.number));
+    if (strictAssignedOnly) {
+      return tables.filter((t) => normalizedAssigned.includes(Number(t.number)));
+    }
+    if (mode === 'waiter' && onlyMyTables && normalizedAssigned.length > 0) {
+      return tables.filter((t) => normalizedAssigned.includes(Number(t.number)));
     }
     return tables;
-  }, [tables, mode, onlyMyTables, assignedTables]);
+  }, [tables, mode, strictAssignedOnly, onlyMyTables, normalizedAssigned]);
 
   const availableMenu = useMemo(
     () =>
@@ -106,7 +125,12 @@ export function QuickOrderPanel({
     }
 
     if (mode === 'waiter' && (!selectedTable || Number(selectedTable) < 1)) {
-      setOrderError('Please select a valid table number for this waiter order.');
+      setOrderError('Please select one of your assigned tables before placing this order.');
+      return;
+    }
+
+    if (strictAssignedOnly && !normalizedAssigned.includes(Number(selectedTable))) {
+      setOrderError('You can only take orders for tables assigned to you.');
       return;
     }
 
@@ -147,6 +171,11 @@ export function QuickOrderPanel({
       collectedBy: operatorName,
     });
 
+    if (!result || !result.order) {
+      setOrderError('Unable to place order for this table. Check your assigned tables.');
+      return;
+    }
+
     setCart([]);
     setCustomerName('');
     setNotes('');
@@ -168,14 +197,18 @@ export function QuickOrderPanel({
         <div className="rounded-2xl border border-amber-200/80 bg-white p-4 sm:p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-[#3B2314]">
-              {mode === 'waiter' ? 'Select Table for Order' : 'Choose Counter or Table'}
+              {mode === 'waiter'
+                ? strictAssignedOnly
+                  ? 'Select Your Assigned Table for Order'
+                  : 'Select Table for Order'
+                : 'Choose Counter or Table'}
             </h3>
-            {assignedTables.length > 0 && (
+            {normalizedAssigned.length > 0 && (
               <div className="flex items-center gap-2.5">
                 <span className="text-xs font-medium text-amber-800">
-                  Assigned: {assignedTables.map((n) => `Table ${n}`).join(', ')}
+                  Assigned: {normalizedAssigned.map((n) => `Table ${n}`).join(', ')}
                 </span>
-                {mode === 'waiter' && (
+                {mode === 'waiter' && !strictAssignedOnly && (
                   <button
                     type="button"
                     onClick={() => setOnlyMyTables((v) => !v)}
@@ -193,7 +226,7 @@ export function QuickOrderPanel({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            {mode === 'counter' && (
+            {mode === 'counter' && !strictAssignedOnly && (
               <button
                 type="button"
                 onClick={() => chooseTable(0)}
@@ -207,8 +240,8 @@ export function QuickOrderPanel({
               </button>
             )}
             {displayedTables.map((table) => {
-              const isAssigned = assignedTables.includes(table.number);
-              const isSelected = selectedTable === table.number;
+              const isAssigned = normalizedAssigned.includes(Number(table.number));
+              const isSelected = Number(selectedTable) === Number(table.number);
               return (
                 <button
                   key={table.id}
@@ -235,6 +268,11 @@ export function QuickOrderPanel({
                 </button>
               );
             })}
+            {displayedTables.length === 0 && (
+              <p className="text-xs font-medium text-amber-800 py-1">
+                No tables are currently assigned to you. Ask your Cafe Admin to assign tables.
+              </p>
+            )}
           </div>
         </div>
 
@@ -312,7 +350,11 @@ export function QuickOrderPanel({
             <div>
               <h3 className="font-display text-lg font-bold text-[#3B2314] flex items-center gap-2">
                 <ShoppingBag className="h-4 w-4 text-amber-700" />
-                {selectedTable > 0 ? `Table ${selectedTable} Order` : 'Billing Counter Ticket'}
+                {Number(selectedTable) > 0
+                  ? `Table ${selectedTable} Order`
+                  : strictAssignedOnly || mode === 'waiter'
+                    ? 'No Assigned Table Selected'
+                    : 'Billing Counter Ticket'}
               </h3>
               <p className="text-xs text-slate-500">Handled by {operatorName}</p>
             </div>
@@ -463,7 +505,7 @@ export function QuickOrderPanel({
 
           <button
             type="submit"
-            disabled={cart.length === 0}
+            disabled={cart.length === 0 || (strictAssignedOnly && displayedTables.length === 0)}
             className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] px-4 py-3 text-sm font-semibold text-white hover:bg-[#52301B] disabled:opacity-45 disabled:cursor-not-allowed transition"
           >
             <Receipt className="h-4 w-4" />
