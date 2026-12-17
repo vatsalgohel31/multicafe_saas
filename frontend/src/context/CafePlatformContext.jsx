@@ -394,9 +394,19 @@ export function CafePlatformProvider({ children }) {
     (tenantId, updates) => {
       commitState((prev) => ({
         ...prev,
-        cafes: prev.cafes.map((cafe) =>
-          cafe.tenantId === tenantId ? { ...cafe, ...updates } : cafe
-        ),
+        cafes: prev.cafes.map((cafe) => {
+          if (cafe.tenantId !== tenantId) return cafe;
+          const cleanUpdates = { ...updates };
+          if (!String(cleanUpdates.adminPassword || '').trim()) {
+            delete cleanUpdates.adminPassword;
+          } else {
+            cleanUpdates.adminPassword = String(cleanUpdates.adminPassword).trim();
+          }
+          if (cleanUpdates.adminEmail) {
+            cleanUpdates.adminEmail = String(cleanUpdates.adminEmail).trim().toLowerCase();
+          }
+          return { ...cafe, ...cleanUpdates };
+        }),
       }));
     },
     [commitState]
@@ -479,34 +489,66 @@ export function CafePlatformProvider({ children }) {
       commitState((prev) => {
         const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
         const targetKey = matchedCafe?.tenantId || tenantId;
-        const list = getStaffForCafe(prev.staffByCafe, matchedCafe || { tenantId: targetKey, id: targetKey });
+        const list = getStaffForCafe(
+          prev.staffByCafe,
+          matchedCafe || { tenantId: targetKey, id: targetKey }
+        );
         const normalizedEmail = String(staffData.email || '').trim().toLowerCase();
-        const normalizedPassword = String(staffData.password || 'staff123').trim() || 'staff123';
-        const exists = Boolean(staffData.id && list.some((s) => s.id === staffData.id));
-        const nextMember = exists
+        const trimmedPassword = String(staffData.password || '').trim();
+        const existingMember = staffData.id ? list.find((s) => s.id === staffData.id) : null;
+        const assignedTables = Array.isArray(staffData.assignedTables)
+          ? [...new Set(staffData.assignedTables.map(Number).filter((n) => n >= 1))].sort(
+              (a, b) => a - b
+            )
+          : [1, 2];
+
+        const nextMember = existingMember
           ? {
-              ...list.find((s) => s.id === staffData.id),
+              ...existingMember,
               ...staffData,
               name: String(staffData.name || '').trim(),
               email: normalizedEmail,
-              password: normalizedPassword,
+              password: trimmedPassword || existingMember.password,
+              assignedTables,
             }
           : {
               ...staffData,
               id: `${targetKey}-staff-${Date.now()}`,
               name: String(staffData.name || '').trim(),
               email: normalizedEmail,
-              password: normalizedPassword,
+              password: trimmedPassword || 'staff123',
               active: staffData.active ?? true,
-              assignedTables: staffData.assignedTables || [1, 2],
+              assignedTables,
             };
+
+        const nextStaffList = existingMember
+          ? list.map((s) => (s.id === staffData.id ? nextMember : s))
+          : [...list, nextMember];
+
+        // Keep table assignedStaffId synchronized across old & newly created cafes
+        const existingTables = prev.tablesByCafe[targetKey] || [];
+        const nextTables = existingTables.map((t) => {
+          if (nextMember.assignedTables.includes(t.number)) {
+            return { ...t, assignedStaffId: nextMember.id };
+          }
+          if (t.assignedStaffId === nextMember.id) {
+            const fallbackStaff = nextStaffList.find(
+              (s) => s.id !== nextMember.id && (s.assignedTables || []).includes(t.number)
+            );
+            return { ...t, assignedStaffId: fallbackStaff?.id || null };
+          }
+          return t;
+        });
+
         return {
           ...prev,
           staffByCafe: {
             ...prev.staffByCafe,
-            [targetKey]: exists
-              ? list.map((s) => (s.id === staffData.id ? nextMember : s))
-              : [...list, nextMember],
+            [targetKey]: nextStaffList,
+          },
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [targetKey]: nextTables,
           },
         };
       });

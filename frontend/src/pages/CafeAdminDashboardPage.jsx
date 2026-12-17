@@ -27,6 +27,15 @@ import {
 import { MENU_CATEGORIES, PAYMENT_METHODS } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatDateTime, formatRupees, formatShortTime } from '../lib/currency.js';
+import {
+  isValidEmail,
+  isValidItemCode,
+  isValidPhone,
+  validatePasswordField,
+  validatePriceField,
+  validateTextField,
+  validateTodayOrFutureDate,
+} from '../lib/validation.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge, VegNonVegIndicator } from '../components/common/PlainBadges.jsx';
 import { ReceiptDrawer } from '../components/common/ReceiptDrawer.jsx';
@@ -59,7 +68,7 @@ const EMPTY_STAFF_FORM = {
   id: null,
   name: '',
   email: '',
-  password: 'staff123',
+  password: '',
   role: 'Waiter',
   assignedTables: [1, 2],
   active: true,
@@ -109,11 +118,14 @@ export function CafeAdminDashboardPage() {
 
   const [menuDrawerOpen, setMenuDrawerOpen] = useState(false);
   const [menuForm, setMenuForm] = useState(EMPTY_MENU_FORM);
+  const [menuFormError, setMenuFormError] = useState('');
   const [menuSearch, setMenuSearch] = useState('');
   const [menuCategoryFilter, setMenuCategoryFilter] = useState('All');
 
   const [staffDrawerOpen, setStaffDrawerOpen] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
+  const [staffFormError, setStaffFormError] = useState('');
+  const [bookingFormError, setBookingFormError] = useState('');
 
   const [receiptPayment, setReceiptPayment] = useState(null);
   const [copiedTable, setCopiedTable] = useState(null);
@@ -191,6 +203,7 @@ export function CafeAdminDashboardPage() {
   };
 
   const openAddMenu = () => {
+    setMenuFormError('');
     setMenuForm({
       ...EMPTY_MENU_FORM,
       itemCode: `${tenantId.slice(0, 2).toUpperCase()}-${menu.length + 101}`,
@@ -199,28 +212,70 @@ export function CafeAdminDashboardPage() {
   };
 
   const openEditMenu = (item) => {
+    setMenuFormError('');
     setMenuForm({ ...item });
     setMenuDrawerOpen(true);
   };
 
   const handleSaveMenu = (e) => {
     e.preventDefault();
-    if (!menuForm.name.trim() || !menuForm.price) return;
-    upsertMenuItem(tenantId, menuForm);
+    setMenuFormError('');
+
+    const nameErr = validateTextField(menuForm.name, 'Item Name', { min: 2, max: 80 });
+    if (nameErr) {
+      setMenuFormError(nameErr);
+      return;
+    }
+    const cleanCode = String(menuForm.itemCode || '').trim().toUpperCase();
+    if (!isValidItemCode(cleanCode)) {
+      setMenuFormError('Item Code must be 2–20 letters, numbers, or hyphens.');
+      return;
+    }
+    const duplicateCode = menu.some(
+      (m) => m.id !== menuForm.id && String(m.itemCode || '').trim().toUpperCase() === cleanCode
+    );
+    if (duplicateCode) {
+      setMenuFormError(`Item Code "${cleanCode}" is already used by another dish.`);
+      return;
+    }
+    const priceErr = validatePriceField(menuForm.price, { min: 10, max: 50000 });
+    if (priceErr) {
+      setMenuFormError(priceErr);
+      return;
+    }
+    const descErr = validateTextField(menuForm.description, 'Description', {
+      min: 5,
+      max: 240,
+      required: false,
+    });
+    if (descErr) {
+      setMenuFormError(descErr);
+      return;
+    }
+
+    upsertMenuItem(tenantId, {
+      ...menuForm,
+      name: menuForm.name.trim(),
+      itemCode: cleanCode,
+      description: String(menuForm.description || '').trim(),
+    });
     setMenuDrawerOpen(false);
   };
 
   const openAddStaff = () => {
-    setStaffForm({ ...EMPTY_STAFF_FORM });
+    setStaffFormError('');
+    setStaffForm({ ...EMPTY_STAFF_FORM, password: '' });
     setStaffDrawerOpen(true);
   };
 
   const openEditStaff = (member) => {
-    setStaffForm({ ...member });
+    setStaffFormError('');
+    setStaffForm({ ...member, password: '' });
     setStaffDrawerOpen(true);
   };
 
   const handleToggleStaffTable = (tableNum) => {
+    setStaffFormError('');
     setStaffForm((prev) => {
       const exists = prev.assignedTables.includes(tableNum);
       return {
@@ -234,14 +289,69 @@ export function CafeAdminDashboardPage() {
 
   const handleSaveStaff = (e) => {
     e.preventDefault();
-    if (!staffForm.name.trim() || !staffForm.email.trim()) return;
+    setStaffFormError('');
+
+    const nameErr = validateTextField(staffForm.name, 'Full Name', { min: 2, max: 60 });
+    if (nameErr) {
+      setStaffFormError(nameErr);
+      return;
+    }
+    if (!isValidEmail(staffForm.email)) {
+      setStaffFormError('Please enter a valid Staff Login Email address.');
+      return;
+    }
+    const normalizedEmail = staffForm.email.trim().toLowerCase();
+    const duplicateEmail = staffList.some(
+      (s) => s.id !== staffForm.id && String(s.email || '').trim().toLowerCase() === normalizedEmail
+    );
+    if (duplicateEmail) {
+      setStaffFormError(`A staff account with "${normalizedEmail}" already exists in this cafe.`);
+      return;
+    }
+    const pwdErr = validatePasswordField(staffForm.password, {
+      required: !staffForm.id,
+      min: 6,
+    });
+    if (pwdErr) {
+      setStaffFormError(pwdErr);
+      return;
+    }
+    if (!staffForm.assignedTables || staffForm.assignedTables.length === 0) {
+      setStaffFormError('Please assign at least one table to this staff member.');
+      return;
+    }
+
     upsertStaff(tenantId, staffForm);
     setStaffDrawerOpen(false);
   };
 
   const handleCreateWalkInBooking = (e) => {
     e.preventDefault();
-    if (!bookingForm.customerName.trim() || !bookingForm.phone.trim()) return;
+    setBookingFormError('');
+
+    const nameErr = validateTextField(bookingForm.customerName, 'Customer Name', {
+      min: 2,
+      max: 60,
+    });
+    if (nameErr) {
+      setBookingFormError(nameErr);
+      return;
+    }
+    if (!isValidPhone(bookingForm.phone)) {
+      setBookingFormError('Please enter a valid 10-digit phone number.');
+      return;
+    }
+    const dateErr = validateTodayOrFutureDate(bookingForm.date);
+    if (dateErr) {
+      setBookingFormError(dateErr);
+      return;
+    }
+    const guestsNum = Number(bookingForm.guests);
+    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > 20) {
+      setBookingFormError('Number of guests must be between 1 and 20.');
+      return;
+    }
+
     createBooking(tenantId, bookingForm);
     setBookingForm({
       customerName: '',
@@ -801,7 +911,10 @@ export function CafeAdminDashboardPage() {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setNewBookingDrawerOpen(true)}
+                    onClick={() => {
+                      setBookingFormError('');
+                      setNewBookingDrawerOpen(true);
+                    }}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B]"
                   >
                     <Plus className="h-4 w-4" />
@@ -1013,7 +1126,7 @@ export function CafeAdminDashboardPage() {
                         <p className="text-xs text-amber-900 font-medium">{member.role}</p>
                         <p className="text-xs text-slate-600">
                           Login: <span className="font-mono">{member.email}</span> · Password:{' '}
-                          <span className="font-mono">{member.password}</span>
+                          <span className="font-mono tracking-widest">••••••••</span>
                         </p>
                         <p className="text-xs text-slate-500">
                           Assigned Tables:{' '}
@@ -1437,7 +1550,12 @@ export function CafeAdminDashboardPage() {
           </div>
         }
       >
-        <form id="admin-booking-form" onSubmit={handleCreateWalkInBooking} className="space-y-4">
+        <form id="admin-booking-form" noValidate onSubmit={handleCreateWalkInBooking} className="space-y-4">
+          {bookingFormError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {bookingFormError}
+            </div>
+          )}
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">Customer Name *</label>
             <input
@@ -1552,7 +1670,12 @@ export function CafeAdminDashboardPage() {
           </div>
         }
       >
-        <form id="menu-item-form" onSubmit={handleSaveMenu} className="space-y-4">
+        <form id="menu-item-form" noValidate onSubmit={handleSaveMenu} className="space-y-4">
+          {menuFormError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {menuFormError}
+            </div>
+          )}
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">Item Name *</label>
             <input
@@ -1675,7 +1798,12 @@ export function CafeAdminDashboardPage() {
           </div>
         }
       >
-        <form id="staff-member-form" onSubmit={handleSaveStaff} className="space-y-4">
+        <form id="staff-member-form" noValidate onSubmit={handleSaveStaff} className="space-y-4">
+          {staffFormError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {staffFormError}
+            </div>
+          )}
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">Full Name *</label>
             <input
@@ -1700,11 +1828,15 @@ export function CafeAdminDashboardPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Password</label>
+              <label className="block text-xs font-semibold text-slate-700">
+                {staffForm.id ? 'New Password (Optional)' : 'Password *'}
+              </label>
               <input
-                type="text"
+                type="password"
+                autoComplete="new-password"
                 value={staffForm.password}
                 onChange={(e) => setStaffForm((p) => ({ ...p, password: e.target.value }))}
+                placeholder={staffForm.id ? 'Leave blank to keep existing' : 'Min 6 characters'}
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
               />
             </div>

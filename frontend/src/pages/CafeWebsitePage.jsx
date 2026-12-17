@@ -21,6 +21,7 @@ import {
 import { MENU_CATEGORIES } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatRupees } from '../lib/currency.js';
+import { validateTextField } from '../lib/validation.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { VegNonVegIndicator } from '../components/common/PlainBadges.jsx';
 
@@ -108,6 +109,7 @@ export function CafeWebsitePage() {
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [customerName, setCustomerName] = useState('');
   const [notes, setNotes] = useState('');
+  const [checkoutError, setCheckoutError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
 
   const cafe = state.cafes.find((c) => c.tenantId === tenantId);
@@ -185,14 +187,43 @@ export function CafeWebsitePage() {
 
   const handlePlaceOrderFromWebsite = (e) => {
     e.preventDefault();
-    if (cart.length === 0) return;
+    setCheckoutError('');
+    if (cart.length === 0) {
+      setCheckoutError('Your cart is empty. Please add at least one menu item.');
+      return;
+    }
+
+    if (!selectedTable || Number(selectedTable) < 1) {
+      setCheckoutError('Please select your table number.');
+      return;
+    }
+
+    const nameErr = validateTextField(customerName, 'Your Name', {
+      min: 2,
+      max: 60,
+      required: false,
+    });
+    if (nameErr) {
+      setCheckoutError(nameErr);
+      return;
+    }
+
+    const notesErr = validateTextField(notes, 'Special Instructions', {
+      min: 2,
+      max: 240,
+      required: false,
+    });
+    if (notesErr) {
+      setCheckoutError(notesErr);
+      return;
+    }
 
     const { order } = placeOrder({
       tenantId,
       tableNumber: selectedTable,
       items: cart,
-      customerName: customerName || `Table ${selectedTable} Guest`,
-      notes,
+      customerName: customerName.trim() || `Table ${selectedTable} Guest`,
+      notes: notes.trim(),
       source: 'Table QR Order',
       waiterName: 'Ordered from Cafe Website',
       payNow: false,
@@ -746,9 +777,18 @@ export function CafeWebsitePage() {
       >
         <form
           id="website-cart-checkout-form"
+          noValidate
           onSubmit={handlePlaceOrderFromWebsite}
           className="space-y-5"
         >
+          {checkoutError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800"
+            >
+              {checkoutError}
+            </div>
+          )}
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-slate-700">Select Table</label>
             <select

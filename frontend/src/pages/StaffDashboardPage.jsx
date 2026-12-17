@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -27,26 +27,66 @@ export function StaffDashboardPage() {
     logout,
     placeOrder,
     updateOrderStatus,
+    updateTableStatus,
     recordOrderPayment,
     updateBookingStatus,
   } = useCafePlatform();
 
   const [tab, setTab] = useState('waiter'); // 'waiter' | 'queue' | 'schedule'
+  const [tableScope, setTableScope] = useState('assigned'); // 'assigned' | 'all'
+  const [queueScope, setQueueScope] = useState('all'); // 'assigned' | 'all'
   const [settleOrderMethod, setSettleOrderMethod] = useState({});
   const [receiptPayment, setReceiptPayment] = useState(null);
 
-  const cafe = state.cafes.find((c) => c.tenantId === tenantId);
-  const tables = state.tablesByCafe[tenantId] || [];
-  const menu = state.menuByCafe[tenantId] || [];
-  const orders = state.ordersByCafe[tenantId] || [];
-  const bookings = state.bookingsByCafe[tenantId] || [];
-  const payments = state.paymentsByCafe[tenantId] || [];
+  const cafe = state.cafes.find((c) => c.tenantId === tenantId || c.id === tenantId);
+  const resolvedKey = cafe?.tenantId || tenantId;
+  const tables = state.tablesByCafe[resolvedKey] || [];
+  const menu = state.menuByCafe[resolvedKey] || [];
+  const staffList = state.staffByCafe[resolvedKey] || [];
+  const orders = state.ordersByCafe[resolvedKey] || [];
+  const bookings = state.bookingsByCafe[resolvedKey] || [];
+  const payments = state.paymentsByCafe[resolvedKey] || [];
+
+  // Read assigned tables live from store so admin table updates across old & new cafes reflect immediately
+  const liveStaffMember = useMemo(() => {
+    if (!session) return null;
+    return (
+      staffList.find(
+        (s) =>
+          (session.staffId && s.id === session.staffId) ||
+          String(s.email || '').trim().toLowerCase() ===
+            String(session.email || '').trim().toLowerCase()
+      ) || null
+    );
+  }, [staffList, session]);
+
+  const liveAssignedTables = useMemo(() => {
+    if (!session) return [];
+    if (session.role === 'CAFE_STAFF') {
+      const assigned = liveStaffMember?.assignedTables || session.assignedTables || [];
+      return assigned.length > 0 ? assigned : tables.map((t) => t.number);
+    }
+    return tables.map((t) => t.number);
+  }, [session, liveStaffMember, tables]);
+
+  const [selectedTableNumber, setSelectedTableNumber] = useState(
+    () => liveAssignedTables[0] || tables[0]?.number || 1
+  );
+
+  useEffect(() => {
+    if (
+      tables.length > 0 &&
+      !tables.some((t) => t.number === Number(selectedTableNumber))
+    ) {
+      setSelectedTableNumber(liveAssignedTables[0] || tables[0].number);
+    }
+  }, [tables, selectedTableNumber, liveAssignedTables]);
 
   const isAuthorized =
     session &&
     (session.role === 'SUPER_ADMIN' ||
       ((session.role === 'CAFE_ADMIN' || session.role === 'CAFE_STAFF') &&
-        session.tenantId === tenantId));
+        session.tenantId === resolvedKey));
 
   if (!isAuthorized) {
     return <Navigate to="/" replace />;
@@ -56,11 +96,19 @@ export function StaffDashboardPage() {
     return <Navigate to="/" replace />;
   }
 
-  const assignedTables = session.assignedTables || [];
+  const visibleTables =
+    tableScope === 'assigned' && session.role === 'CAFE_STAFF' && liveAssignedTables.length > 0
+      ? tables.filter((t) => liveAssignedTables.includes(t.number))
+      : tables;
+
+  const visibleOrders =
+    queueScope === 'assigned' && liveAssignedTables.length > 0
+      ? orders.filter((o) => liveAssignedTables.includes(Number(o.tableNumber)))
+      : orders;
 
   const handleSettle = (order) => {
     const method = settleOrderMethod[order.id] || 'UPI';
-    const payment = recordOrderPayment(tenantId, order.id, method, session.name, true);
+    const payment = recordOrderPayment(resolvedKey, order.id, method, session.name, true);
     if (payment) setReceiptPayment(payment);
   };
 
@@ -68,18 +116,18 @@ export function StaffDashboardPage() {
     <div className="min-h-screen bg-[#FAF6F1] text-slate-900 flex flex-col">
       <header className="no-print sticky top-0 z-30 border-b border-[#4D2E1B] bg-[#3B2314] text-amber-50 shadow-sm">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-[#2C1A10]">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500 text-[#2C1A10]">
               <Coffee className="h-5 w-5" />
             </div>
-            <div>
-              <h1 className="font-display text-lg font-bold text-white">
-                {cafe.name} · Staff & Waiter Workspace
+            <div className="min-w-0">
+              <h1 className="font-display text-lg font-bold text-white truncate">
+                {cafe.name} · Staff &amp; Waiter Workspace
               </h1>
-              <p className="text-xs text-amber-200/85">
-                Signed in as {session.name} ({session.staffRoleTitle || 'Staff'})
-                {assignedTables.length > 0
-                  ? ` · Assigned: ${assignedTables.map((n) => `Table ${n}`).join(', ')}`
+              <p className="text-xs text-amber-200/85 truncate">
+                Signed in as {session.name} ({liveStaffMember?.role || session.staffRoleTitle || 'Staff'})
+                {liveAssignedTables.length > 0
+                  ? ` · Assigned: ${liveAssignedTables.map((n) => `Table ${n}`).join(', ')}`
                   : ''}
               </p>
             </div>
@@ -88,7 +136,7 @@ export function StaffDashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {session.role === 'CAFE_ADMIN' && (
               <Link
-                to={`/cafe/${tenantId}/dashboard`}
+                to={`/cafe/${resolvedKey}/dashboard`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
@@ -136,7 +184,7 @@ export function StaffDashboardPage() {
             }`}
           >
             <ClipboardList className="h-4 w-4" />
-            Kitchen Screen & Billing Counter (
+            Kitchen Screen &amp; Billing Counter (
             {orders.filter((o) => o.paymentStatus === 'Unpaid' || o.status !== 'Served').length})
           </button>
 
@@ -155,27 +203,108 @@ export function StaffDashboardPage() {
         </div>
 
         {tab === 'waiter' && (
-          <div className="space-y-4">
-            {/* Assigned Table Status Pills */}
-            <div className="rounded-2xl border border-amber-200/80 bg-white p-4 sm:p-5">
-              <h2 className="text-sm font-bold text-[#3B2314] mb-3">Live Table Occupancy</h2>
-              <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
-                {tables.map((t) => {
-                  const isMine = assignedTables.includes(t.number);
+          <div className="space-y-5">
+            {/* Interactive Staff Assigned & Live Table Floor Cards */}
+            <div className="rounded-2xl border border-amber-200/80 bg-white p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#3B2314]">
+                    Select &amp; Manage Tables
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Click any table card to take its order below or update table status directly.
+                  </p>
+                </div>
+
+                {session.role === 'CAFE_STAFF' && (
+                  <div className="flex items-center gap-1.5 rounded-xl bg-[#FAF6F1] p-1 border border-amber-200">
+                    <button
+                      type="button"
+                      onClick={() => setTableScope('assigned')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        tableScope === 'assigned'
+                          ? 'bg-[#3B2314] text-white'
+                          : 'text-[#3B2314] hover:bg-amber-100'
+                      }`}
+                    >
+                      My Selected Tables ({liveAssignedTables.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableScope('all')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                        tableScope === 'all'
+                          ? 'bg-[#3B2314] text-white'
+                          : 'text-[#3B2314] hover:bg-amber-100'
+                      }`}
+                    >
+                      All Tables ({tables.length})
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {visibleTables.map((t) => {
+                  const isMine = liveAssignedTables.includes(t.number);
+                  const isSelected = Number(selectedTableNumber) === t.number;
+                  const activeBill = orders.find(
+                    (o) => o.tableNumber === t.number && o.paymentStatus === 'Unpaid'
+                  );
+
                   return (
                     <div
                       key={t.id}
-                      className={`rounded-xl border p-2.5 text-center space-y-1 ${
-                        isMine
-                          ? 'border-amber-400 bg-amber-50/70'
-                          : 'border-slate-200 bg-slate-50/70'
+                      onClick={() => setSelectedTableNumber(t.number)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setSelectedTableNumber(t.number);
+                        }
+                      }}
+                      className={`cursor-pointer rounded-xl border p-3.5 transition space-y-2.5 ${
+                        isSelected
+                          ? 'border-[#3B2314] bg-amber-50 ring-2 ring-amber-500/40'
+                          : isMine
+                            ? 'border-amber-300 bg-[#FFFDF9] hover:border-amber-500'
+                            : 'border-slate-200 bg-slate-50/70 hover:border-amber-300'
                       }`}
                     >
-                      <p className="text-xs font-bold text-slate-900">{t.label}</p>
-                      <PlainStatusBadge label={t.status} />
-                      {isMine && (
-                        <p className="text-[10px] font-semibold text-amber-800">Assigned</p>
-                      )}
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-bold text-[#3B2314]">{t.label}</p>
+                          <p className="text-[11px] text-slate-500">
+                            {t.seats} Seats · {t.zone}
+                          </p>
+                        </div>
+                        <PlainStatusBadge label={t.status} />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        {activeBill ? (
+                          <span className="font-semibold text-amber-900">
+                            Open: {formatRupees(activeBill.total)}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            {isMine ? 'Assigned to you' : 'Ready'}
+                          </span>
+                        )}
+
+                        <select
+                          aria-label={`Change status for ${t.label}`}
+                          value={t.status}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => updateTableStatus(resolvedKey, t.number, e.target.value)}
+                          className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700"
+                        >
+                          <option value="Available">Available</option>
+                          <option value="Occupied">Occupied</option>
+                          <option value="Reserved">Reserved</option>
+                        </select>
+                      </div>
                     </div>
                   );
                 })}
@@ -186,129 +315,169 @@ export function StaffDashboardPage() {
               tables={tables}
               menu={menu}
               mode="waiter"
-              defaultTableNumber={assignedTables[0] || 1}
-              assignedTables={assignedTables}
+              selectedTable={selectedTableNumber}
+              onSelectTable={setSelectedTableNumber}
+              assignedTables={liveAssignedTables}
               operatorName={session.name}
-              onSubmitOrder={(payload) => placeOrder({ ...payload, tenantId })}
+              onSubmitOrder={(payload) => placeOrder({ ...payload, tenantId: resolvedKey })}
               onOrderPaidReceipt={(pay) => setReceiptPayment(pay)}
             />
           </div>
         )}
 
         {tab === 'queue' && (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {orders.map((order) => {
-              const chosenMethod = settleOrderMethod[order.id] || 'UPI';
-              const matchingPayment = payments.find((p) => p.orderId === order.id);
-
-              return (
-                <div
-                  key={order.id}
-                  className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs text-slate-600">
+                Showing {visibleOrders.length} orders for{' '}
+                {queueScope === 'assigned' ? 'your selected tables' : 'all tables'}.
+              </p>
+              <div className="flex items-center gap-1.5 rounded-xl bg-white p-1 border border-amber-200">
+                <button
+                  type="button"
+                  onClick={() => setQueueScope('assigned')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    queueScope === 'assigned'
+                      ? 'bg-[#3B2314] text-white'
+                      : 'text-[#3B2314] hover:bg-amber-50'
+                  }`}
                 >
-                  <div className="space-y-3">
-                    <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
-                      <div>
-                        <p className="font-display text-lg font-bold text-[#3B2314]">
-                          {order.tableLabel} · {order.orderNumber}
-                        </p>
-                        <p className="text-xs text-slate-500">
-                          {order.customerName} · {order.source} · {formatShortTime(order.createdAt)}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <PlainStatusBadge label={order.status} />
-                        <PlainStatusBadge label={order.paymentStatus} />
-                      </div>
-                    </div>
+                  My Selected Tables
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setQueueScope('all')}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                    queueScope === 'all'
+                      ? 'bg-[#3B2314] text-white'
+                      : 'text-[#3B2314] hover:bg-amber-50'
+                  }`}
+                >
+                  All Cafe Orders
+                </button>
+              </div>
+            </div>
 
-                    <div className="space-y-1.5 text-sm">
-                      {order.items.map((item, idx) => (
-                        <div key={`${item.menuItemId || idx}`} className="flex justify-between">
-                          <span>
-                            {item.quantity}x <strong>{item.name}</strong>
-                          </span>
-                          <span className="font-medium text-slate-800">
-                            {formatRupees(item.price * item.quantity)}
-                          </span>
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {visibleOrders.map((order) => {
+                const chosenMethod = settleOrderMethod[order.id] || 'UPI';
+                const matchingPayment = payments.find((p) => p.orderId === order.id);
+
+                return (
+                  <div
+                    key={order.id}
+                    className="rounded-2xl border border-amber-200/80 bg-white p-5 shadow-sm flex flex-col justify-between gap-4"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+                        <div>
+                          <p className="font-display text-lg font-bold text-[#3B2314]">
+                            {order.tableLabel} · {order.orderNumber}
+                          </p>
+                          <p className="text-xs text-slate-500">
+                            {order.customerName} · {order.source} · {formatShortTime(order.createdAt)}
+                          </p>
                         </div>
-                      ))}
-                    </div>
-
-                    {order.notes && (
-                      <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
-                        <strong>Note:</strong> {order.notes}
+                        <div className="flex items-center gap-2">
+                          <PlainStatusBadge label={order.status} />
+                          <PlainStatusBadge label={order.paymentStatus} />
+                        </div>
                       </div>
-                    )}
-                  </div>
 
-                  <div className="space-y-3 border-t border-slate-100 pt-3">
-                    <div className="flex items-center justify-between text-sm font-bold text-[#3B2314]">
-                      <span>Order Total (incl. 5% tax)</span>
-                      <span>{formatRupees(order.total)}</span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {['New Order', 'Preparing', 'Ready to Serve', 'Served'].map((st) => (
-                        <button
-                          key={st}
-                          type="button"
-                          onClick={() => updateOrderStatus(tenantId, order.id, st)}
-                          className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
-                            order.status === st
-                              ? 'border-[#3B2314] bg-[#3B2314] text-white'
-                              : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
-                          }`}
-                        >
-                          {st}
-                        </button>
-                      ))}
-                    </div>
-
-                    {order.paymentStatus === 'Unpaid' ? (
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
-                        <select
-                          aria-label={`Payment method for ${order.orderNumber}`}
-                          value={chosenMethod}
-                          onChange={(e) =>
-                            setSettleOrderMethod((prev) => ({
-                              ...prev,
-                              [order.id]: e.target.value,
-                            }))
-                          }
-                          className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
-                        >
-                          {PAYMENT_METHODS.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => handleSettle(order)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
-                        >
-                          <CreditCard className="h-3.5 w-3.5" />
-                          Bill & Record {chosenMethod} Payment
-                        </button>
+                      <div className="space-y-1.5 text-sm">
+                        {order.items.map((item, idx) => (
+                          <div key={`${item.menuItemId || idx}`} className="flex justify-between">
+                            <span>
+                              {item.quantity}x <strong>{item.name}</strong>
+                            </span>
+                            <span className="font-medium text-slate-800">
+                              {formatRupees(item.price * item.quantity)}
+                            </span>
+                          </div>
+                        ))}
                       </div>
-                    ) : (
-                      matchingPayment && (
-                        <button
-                          type="button"
-                          onClick={() => setReceiptPayment(matchingPayment)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                        >
-                          <Receipt className="h-3.5 w-3.5" />
-                          View Paid Receipt ({matchingPayment.receiptNumber})
-                        </button>
-                      )
-                    )}
+
+                      {order.notes && (
+                        <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-950">
+                          <strong>Note:</strong> {order.notes}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="space-y-3 border-t border-slate-100 pt-3">
+                      <div className="flex items-center justify-between text-sm font-bold text-[#3B2314]">
+                        <span>Order Total (incl. 5% tax)</span>
+                        <span>{formatRupees(order.total)}</span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {['New Order', 'Preparing', 'Ready to Serve', 'Served'].map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => updateOrderStatus(resolvedKey, order.id, st)}
+                            className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                              order.status === st
+                                ? 'border-[#3B2314] bg-[#3B2314] text-white'
+                                : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+
+                      {order.paymentStatus === 'Unpaid' ? (
+                        <div className="flex flex-wrap items-center gap-2 pt-1">
+                          <select
+                            aria-label={`Payment method for ${order.orderNumber}`}
+                            value={chosenMethod}
+                            onChange={(e) =>
+                              setSettleOrderMethod((prev) => ({
+                                ...prev,
+                                [order.id]: e.target.value,
+                              }))
+                            }
+                            className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"
+                          >
+                            {PAYMENT_METHODS.map((m) => (
+                              <option key={m} value={m}>
+                                {m}
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() => handleSettle(order)}
+                            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800"
+                          >
+                            <CreditCard className="h-3.5 w-3.5" />
+                            Bill &amp; Record {chosenMethod} Payment
+                          </button>
+                        </div>
+                      ) : (
+                        matchingPayment && (
+                          <button
+                            type="button"
+                            onClick={() => setReceiptPayment(matchingPayment)}
+                            className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                          >
+                            <Receipt className="h-3.5 w-3.5" />
+                            View Paid Receipt ({matchingPayment.receiptNumber})
+                          </button>
+                        )
+                      )}
+                    </div>
                   </div>
+                );
+              })}
+
+              {visibleOrders.length === 0 && (
+                <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-white p-10 text-center text-sm text-slate-500">
+                  No active orders on your selected tables yet.
                 </div>
-              );
-            })}
+              )}
+            </div>
           </div>
         )}
 
@@ -332,7 +501,7 @@ export function StaffDashboardPage() {
                   </div>
                   <div className="text-xs text-slate-700 space-y-1">
                     <p>
-                      <strong>Date & Time:</strong> {b.date} at {b.timeSlot}
+                      <strong>Date &amp; Time:</strong> {b.date} at {b.timeSlot}
                     </p>
                     <p>
                       <strong>Guests:</strong> {b.guests} ·{' '}
@@ -344,7 +513,7 @@ export function StaffDashboardPage() {
                     {b.status === 'Pending' && (
                       <button
                         type="button"
-                        onClick={() => updateBookingStatus(tenantId, b.id, 'Confirmed')}
+                        onClick={() => updateBookingStatus(resolvedKey, b.id, 'Confirmed')}
                         className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
@@ -354,7 +523,7 @@ export function StaffDashboardPage() {
                     {(b.status === 'Confirmed' || b.status === 'Pending') && (
                       <button
                         type="button"
-                        onClick={() => updateBookingStatus(tenantId, b.id, 'Seated')}
+                        onClick={() => updateBookingStatus(resolvedKey, b.id, 'Seated')}
                         className="rounded-lg bg-[#3B2314] px-3 py-1.5 text-xs font-semibold text-white"
                       >
                         Seat Guests

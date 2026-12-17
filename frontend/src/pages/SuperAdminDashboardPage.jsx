@@ -18,6 +18,11 @@ import {
 import { CAFE_STATUSES } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatRupees, slugifyTenantId } from '../lib/currency.js';
+import {
+  isValidEmail,
+  validatePasswordField,
+  validateTextField,
+} from '../lib/validation.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge } from '../components/common/PlainBadges.jsx';
 
@@ -100,7 +105,7 @@ export function SuperAdminDashboardPage() {
       city: cafe.city,
       adminName: cafe.adminName,
       adminEmail: cafe.adminEmail,
-      adminPassword: cafe.adminPassword,
+      adminPassword: '',
       status: cafe.status,
     });
     setFormError('');
@@ -111,14 +116,25 @@ export function SuperAdminDashboardPage() {
     e.preventDefault();
     setFormError('');
 
-    if (
-      !form.name.trim() ||
-      !form.city.trim() ||
-      !form.adminName.trim() ||
-      !form.adminEmail.trim() ||
-      !form.adminPassword.trim()
-    ) {
-      setFormError('Please fill in Cafe Name, Location / City, Admin Name, Admin Email, and Password.');
+    const nameErr = validateTextField(form.name, 'Cafe Name', { min: 2, max: 80 });
+    const cityErr = validateTextField(form.city, 'Location / City', { min: 2, max: 60 });
+    const adminNameErr = validateTextField(form.adminName, 'Admin Name', { min: 2, max: 60 });
+    if (nameErr || cityErr || adminNameErr) {
+      setFormError(nameErr || cityErr || adminNameErr);
+      return;
+    }
+
+    if (!isValidEmail(form.adminEmail)) {
+      setFormError('Please enter a valid Admin Email address.');
+      return;
+    }
+
+    const pwdErr = validatePasswordField(form.adminPassword, {
+      required: !editingTenantId,
+      min: 6,
+    });
+    if (pwdErr) {
+      setFormError(pwdErr);
       return;
     }
 
@@ -127,7 +143,7 @@ export function SuperAdminDashboardPage() {
         name: form.name.trim(),
         city: form.city.trim(),
         adminName: form.adminName.trim(),
-        adminEmail: form.adminEmail.trim(),
+        adminEmail: form.adminEmail.trim().toLowerCase(),
         adminPassword: form.adminPassword.trim(),
         status: form.status,
       });
@@ -140,7 +156,7 @@ export function SuperAdminDashboardPage() {
       tenantId: slugifyTenantId(form.name),
       city: form.city.trim(),
       adminName: form.adminName.trim(),
-      adminEmail: form.adminEmail.trim(),
+      adminEmail: form.adminEmail.trim().toLowerCase(),
       adminPassword: form.adminPassword.trim(),
       status: form.status,
     });
@@ -469,7 +485,7 @@ export function SuperAdminDashboardPage() {
           </div>
         }
       >
-        <form id="cafe-onboarding-form" onSubmit={handleSaveCafe} className="space-y-4">
+        <form id="cafe-onboarding-form" noValidate onSubmit={handleSaveCafe} className="space-y-4">
           {formError && (
             <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
               {formError}
@@ -526,12 +542,15 @@ export function SuperAdminDashboardPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="block text-xs font-semibold text-slate-700">Password *</label>
+                <label className="block text-xs font-semibold text-slate-700">
+                  {editingTenantId ? 'New Password (Optional)' : 'Password *'}
+                </label>
                 <input
-                  type="text"
+                  type="password"
+                  autoComplete="new-password"
                   value={form.adminPassword}
                   onChange={(e) => setForm((prev) => ({ ...prev, adminPassword: e.target.value }))}
-                  placeholder="Enter admin password"
+                  placeholder={editingTenantId ? 'Leave blank to keep existing' : 'Min 6 characters'}
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-indigo-600 focus:outline-none"
                 />
               </div>

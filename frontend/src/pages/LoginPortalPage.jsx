@@ -14,6 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
+import { isValidEmail, validatePasswordField } from '../lib/validation.js';
 
 const ROLE_TABS = [
   { id: 'SUPER_ADMIN', label: 'Super Admin', icon: ShieldCheck },
@@ -48,6 +49,7 @@ export function LoginPortalPage() {
 
   const switchTab = (nextRole) => {
     setRoleTab(nextRole);
+    setShowPassword(false);
     setError('');
     setNotice('');
   };
@@ -75,6 +77,22 @@ export function LoginPortalPage() {
     e.preventDefault();
     setError('');
     setNotice('');
+
+    if (roleTab !== 'SUPER_ADMIN' && !selectedTenantId) {
+      setError('Please select a registered cafe first.');
+      return;
+    }
+
+    if (!isValidEmail(email)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    const pwdErr = validatePasswordField(password, { required: true, min: 6 });
+    if (pwdErr) {
+      setError(pwdErr);
+      return;
+    }
 
     let result;
     if (roleTab === 'SUPER_ADMIN') {
@@ -249,7 +267,7 @@ export function LoginPortalPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form noValidate onSubmit={handleSubmit} className="space-y-4">
               {roleTab !== 'SUPER_ADMIN' && (
                 <div className="space-y-1.5">
                   <label
@@ -308,21 +326,25 @@ export function LoginPortalPage() {
                   <Lock className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
                   <input
                     id="login-password"
-                    type={showPassword ? 'text' : 'password'}
+                    type={roleTab !== 'CAFE_STAFF' && showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
-                    className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-11 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20"
+                    className={`w-full rounded-xl border border-slate-300 bg-white pl-10 ${
+                      roleTab !== 'CAFE_STAFF' ? 'pr-11' : 'pr-4'
+                    } py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-amber-600 focus:outline-none focus:ring-2 focus:ring-amber-600/20`}
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
-                  >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
+                  {roleTab !== 'CAFE_STAFF' && (
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-2.5 text-slate-400 hover:text-slate-700"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  )}
                 </div>
               </div>
 

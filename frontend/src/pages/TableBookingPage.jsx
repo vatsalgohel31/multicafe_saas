@@ -2,6 +2,12 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, CalendarDays, CheckCircle2, Clock, Coffee, Users } from 'lucide-react';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
+import {
+  isValidEmail,
+  isValidPhone,
+  validateTextField,
+  validateTodayOrFutureDate,
+} from '../lib/validation.js';
 import { PlainStatusBadge } from '../components/common/PlainBadges.jsx';
 
 const TIME_SLOTS = ['09:30 AM', '11:00 AM', '01:00 PM', '04:30 PM', '07:00 PM', '08:30 PM'];
@@ -41,8 +47,46 @@ export function TableBookingPage() {
     e.preventDefault();
     setError('');
 
-    if (!form.customerName.trim() || !form.phone.trim()) {
-      setError('Please enter your name and phone number so we can hold your table.');
+    const dateErr = validateTodayOrFutureDate(form.date);
+    if (dateErr) {
+      setError(dateErr);
+      return;
+    }
+
+    const guestsNum = Number(form.guests);
+    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > 12) {
+      setError('Number of guests must be between 1 and 12.');
+      return;
+    }
+
+    if (!TIME_SLOTS.includes(form.timeSlot)) {
+      setError('Please pick a valid time slot.');
+      return;
+    }
+
+    const nameErr = validateTextField(form.customerName, 'Your Name', { min: 2, max: 60 });
+    if (nameErr) {
+      setError(nameErr);
+      return;
+    }
+
+    if (!isValidPhone(form.phone)) {
+      setError('Please enter a valid 10-digit phone number so we can confirm your table.');
+      return;
+    }
+
+    if (form.email.trim() && !isValidEmail(form.email)) {
+      setError('Please enter a valid email address or leave email blank.');
+      return;
+    }
+
+    const notesErr = validateTextField(form.notes, 'Special Requests', {
+      min: 2,
+      max: 240,
+      required: false,
+    });
+    if (notesErr) {
+      setError(notesErr);
       return;
     }
 
@@ -165,7 +209,7 @@ export function TableBookingPage() {
               </div>
             )}
 
-            <form onSubmit={handleSubmit} className="space-y-6">
+            <form noValidate onSubmit={handleSubmit} className="space-y-6">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <label className="block text-xs font-semibold text-slate-700">

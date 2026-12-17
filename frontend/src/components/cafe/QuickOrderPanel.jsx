@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, Minus, Plus, Receipt, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { MENU_CATEGORIES, PAYMENT_METHODS } from '../../data/demoData.js';
 import { formatRupees } from '../../lib/currency.js';
+import { validateTextField } from '../../lib/validation.js';
 import { VegNonVegIndicator } from '../common/PlainBadges.jsx';
 
 export function QuickOrderPanel({
@@ -9,14 +10,33 @@ export function QuickOrderPanel({
   menu = [],
   mode = 'counter', // 'counter' | 'waiter'
   defaultTableNumber = 1,
+  selectedTable: controlledTable,
+  onSelectTable,
   assignedTables = [],
   operatorName = 'Staff',
   onSubmitOrder,
   onOrderPaidReceipt,
 }) {
-  const [selectedTable, setSelectedTable] = useState(
+  const [internalTable, setInternalTable] = useState(
     mode === 'counter' ? 0 : defaultTableNumber || tables[0]?.number || 1
   );
+  const selectedTable = controlledTable !== undefined ? controlledTable : internalTable;
+
+  const chooseTable = (num) => {
+    setInternalTable(num);
+    onSelectTable?.(num);
+    setOrderError('');
+  };
+
+  useEffect(() => {
+    if (controlledTable === undefined && mode === 'waiter' && assignedTables.length > 0) {
+      setInternalTable((prev) =>
+        tables.some((t) => t.number === prev) ? prev : assignedTables[0]
+      );
+    }
+  }, [controlledTable, mode, assignedTables, tables]);
+
+  const [onlyMyTables, setOnlyMyTables] = useState(false);
   const [categoryFilter, setCategoryFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [cart, setCart] = useState([]);
@@ -25,6 +45,14 @@ export function QuickOrderPanel({
   const [paymentMethod, setPaymentMethod] = useState('UPI');
   const [settleImmediately, setSettleImmediately] = useState(mode === 'counter');
   const [feedback, setFeedback] = useState('');
+  const [orderError, setOrderError] = useState('');
+
+  const displayedTables = useMemo(() => {
+    if (mode === 'waiter' && onlyMyTables && assignedTables.length > 0) {
+      return tables.filter((t) => assignedTables.includes(t.number));
+    }
+    return tables;
+  }, [tables, mode, onlyMyTables, assignedTables]);
 
   const availableMenu = useMemo(
     () =>
@@ -45,6 +73,7 @@ export function QuickOrderPanel({
 
   const addItem = (item) => {
     setFeedback('');
+    setOrderError('');
     setCart((prev) => {
       const existing = prev.find((c) => c.id === item.id);
       if (existing) {
@@ -68,13 +97,44 @@ export function QuickOrderPanel({
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (cart.length === 0) return;
+    setOrderError('');
+    setFeedback('');
+
+    if (cart.length === 0) {
+      setOrderError('Please add at least one menu item before placing this order.');
+      return;
+    }
+
+    if (mode === 'waiter' && (!selectedTable || Number(selectedTable) < 1)) {
+      setOrderError('Please select a valid table number for this waiter order.');
+      return;
+    }
+
+    const nameErr = validateTextField(customerName, 'Guest Name', {
+      min: 2,
+      max: 60,
+      required: false,
+    });
+    if (nameErr) {
+      setOrderError(nameErr);
+      return;
+    }
+
+    const notesErr = validateTextField(notes, 'Kitchen Notes', {
+      min: 2,
+      max: 200,
+      required: false,
+    });
+    if (notesErr) {
+      setOrderError(notesErr);
+      return;
+    }
 
     const result = onSubmitOrder({
       tableNumber: selectedTable,
       items: cart,
-      customerName,
-      notes,
+      customerName: customerName.trim(),
+      notes: notes.trim(),
       source:
         selectedTable > 0
           ? mode === 'waiter'
@@ -111,9 +171,24 @@ export function QuickOrderPanel({
               {mode === 'waiter' ? 'Select Table for Order' : 'Choose Counter or Table'}
             </h3>
             {assignedTables.length > 0 && (
-              <span className="text-xs font-medium text-amber-800">
-                Your Assigned Tables: {assignedTables.map((n) => `Table ${n}`).join(', ')}
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-medium text-amber-800">
+                  Assigned: {assignedTables.map((n) => `Table ${n}`).join(', ')}
+                </span>
+                {mode === 'waiter' && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyMyTables((v) => !v)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      onlyMyTables
+                        ? 'border-[#3B2314] bg-[#3B2314] text-white'
+                        : 'border-amber-300 bg-amber-50 text-amber-950'
+                    }`}
+                  >
+                    {onlyMyTables ? 'Show All Tables' : 'My Tables Only'}
+                  </button>
+                )}
+              </div>
             )}
           </div>
 
@@ -121,7 +196,7 @@ export function QuickOrderPanel({
             {mode === 'counter' && (
               <button
                 type="button"
-                onClick={() => setSelectedTable(0)}
+                onClick={() => chooseTable(0)}
                 className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                   selectedTable === 0
                     ? 'border-[#3B2314] bg-[#3B2314] text-white'
@@ -131,15 +206,15 @@ export function QuickOrderPanel({
                 Billing Counter (Walk-in)
               </button>
             )}
-            {tables.map((table) => {
+            {displayedTables.map((table) => {
               const isAssigned = assignedTables.includes(table.number);
               const isSelected = selectedTable === table.number;
               return (
                 <button
                   key={table.id}
                   type="button"
-                  onClick={() => setSelectedTable(table.number)}
-                  className={`rounded-xl border px-3 py-2 text-xs font-semibold transition flex items-center gap-1.5 ${
+                  onClick={() => chooseTable(table.number)}
+                  className={`min-h-[40px] rounded-xl border px-3 py-2 text-xs font-semibold transition flex items-center gap-1.5 ${
                     isSelected
                       ? 'border-[#3B2314] bg-[#3B2314] text-white'
                       : isAssigned
@@ -210,7 +285,7 @@ export function QuickOrderPanel({
                   <button
                     type="button"
                     onClick={() => addItem(item)}
-                    className="shrink-0 rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950 hover:bg-amber-200 transition"
+                    className="shrink-0 min-h-[40px] rounded-xl bg-amber-100 px-3 py-2 text-xs font-bold text-amber-950 hover:bg-amber-200 transition"
                   >
                     {inCart ? `Add (${inCart.quantity})` : '+ Add'}
                   </button>
@@ -228,6 +303,7 @@ export function QuickOrderPanel({
 
       {/* Right: Current Order Ticket & Payment */}
       <form
+        noValidate
         onSubmit={handleSubmit}
         className="xl:col-span-5 rounded-2xl border border-amber-200/80 bg-white p-5 flex flex-col justify-between gap-5 h-fit"
       >
@@ -252,6 +328,15 @@ export function QuickOrderPanel({
             )}
           </div>
 
+          {orderError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-800"
+            >
+              {orderError}
+            </div>
+          )}
+
           {feedback && (
             <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-medium text-emerald-800 flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
@@ -272,9 +357,7 @@ export function QuickOrderPanel({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-xs font-semibold text-slate-900">{item.name}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {formatRupees(item.price)} each
-                    </p>
+                    <p className="text-[11px] text-slate-500">{formatRupees(item.price)} each</p>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
@@ -332,7 +415,7 @@ export function QuickOrderPanel({
 
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-3">
             <label className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-800 cursor-pointer">
-              <span>Collect Payment & Generate Receipt Now</span>
+              <span>Collect Payment &amp; Generate Receipt Now</span>
               <input
                 type="checkbox"
                 checked={settleImmediately}
@@ -381,7 +464,7 @@ export function QuickOrderPanel({
           <button
             type="submit"
             disabled={cart.length === 0}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] px-4 py-3 text-sm font-semibold text-white hover:bg-[#52301B] disabled:opacity-45 disabled:cursor-not-allowed transition"
+            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] px-4 py-3 text-sm font-semibold text-white hover:bg-[#52301B] disabled:opacity-45 disabled:cursor-not-allowed transition"
           >
             <Receipt className="h-4 w-4" />
             {settleImmediately
