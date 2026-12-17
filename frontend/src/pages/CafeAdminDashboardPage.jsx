@@ -466,13 +466,6 @@ export function CafeAdminDashboardPage() {
               <span>Open Cafe Website</span>
               <ExternalLink className="h-3.5 w-3.5" />
             </Link>
-            <Link
-              to={`/cafe/${tenantId}/staff`}
-              className="w-full flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition"
-            >
-              <span>Open Waiter & Staff Screen</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </Link>
             <button
               type="button"
               onClick={handleLogout}
@@ -571,12 +564,6 @@ export function CafeAdminDashboardPage() {
                     className="block rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold"
                   >
                     Open Cafe Website
-                  </Link>
-                  <Link
-                    to={`/cafe/${tenantId}/staff`}
-                    className="block rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold"
-                  >
-                    Open Waiter & Staff Screen
                   </Link>
                 </div>
               </div>
