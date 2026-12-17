@@ -567,15 +567,244 @@ export function CafePlatformProvider({ children }) {
 
   const deleteStaff = useCallback(
     (tenantId, staffId) => {
-      commitState((prev) => ({
-        ...prev,
-        staffByCafe: {
-          ...prev.staffByCafe,
-          [tenantId]: (prev.staffByCafe[tenantId] || []).filter((s) => s.id !== staffId),
-        },
-      }));
+      commitState((prev) => {
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        const nextStaff = (prev.staffByCafe[targetKey] || []).filter((s) => s.id !== staffId);
+        const nextTables = (prev.tablesByCafe[targetKey] || []).map((t) => {
+          if (t.assignedStaffId !== staffId) return t;
+          const fallbackStaff = nextStaff.find((s) =>
+            (s.assignedTables || []).map(Number).includes(Number(t.number))
+          );
+          return { ...t, assignedStaffId: fallbackStaff?.id || null };
+        });
+
+        return {
+          ...prev,
+          staffByCafe: {
+            ...prev.staffByCafe,
+            [targetKey]: nextStaff,
+          },
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [targetKey]: nextTables,
+          },
+        };
+      });
     },
     [commitState]
+  );
+
+  const upsertTable = useCallback(
+    (tenantId, tableData) => {
+      const cleanNumber = Number(tableData.number);
+      if (!Number.isInteger(cleanNumber) || cleanNumber < 1 || cleanNumber > 99) {
+        return { ok: false, error: 'Table number must be a whole number between 1 and 99.' };
+      }
+
+      const currentTables = state.tablesByCafe[tenantId] || [];
+      const duplicate = currentTables.some(
+        (t) => t.id !== tableData.id && Number(t.number) === cleanNumber
+      );
+      if (duplicate) {
+        return { ok: false, error: `Table ${cleanNumber} already exists in this cafe.` };
+      }
+
+      let savedTable = null;
+      commitState((prev) => {
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        const list = prev.tablesByCafe[targetKey] || [];
+        const existing = tableData.id ? list.find((t) => t.id === tableData.id) : null;
+        const oldNumber = existing ? Number(existing.number) : null;
+        const previousStaffId = existing?.assignedStaffId || null;
+        const nextStaffId = String(tableData.assignedStaffId || '').trim() || null;
+
+        const cleanLabel =
+          String(tableData.label || '').trim() || `Table ${cleanNumber}`;
+        const cleanSeats = Math.max(1, Math.min(24, Number(tableData.seats) || 4));
+        const cleanZone = String(tableData.zone || '').trim() || 'Main Hall';
+        const cleanStatus = tableData.status || existing?.status || 'Available';
+
+        savedTable = existing
+          ? {
+              ...existing,
+              number: cleanNumber,
+              label: cleanLabel,
+              seats: cleanSeats,
+              zone: cleanZone,
+              status: cleanStatus,
+              assignedStaffId: nextStaffId,
+            }
+          : {
+              id: `${targetKey}-table-${Date.now()}-${cleanNumber}`,
+              number: cleanNumber,
+              label: cleanLabel,
+              seats: cleanSeats,
+              zone: cleanZone,
+              status: cleanStatus,
+              assignedStaffId: nextStaffId,
+            };
+
+        let nextBookings = prev.bookingsByCafe[targetKey] || [];
+        if (oldNumber !== null && oldNumber !== cleanNumber) {
+          nextBookings = nextBookings.map((b) =>
+            Number(b.preferredTable) === oldNumber ? { ...b, preferredTable: cleanNumber } : b
+          );
+        }
+
+        const previousLinkedBookingId = String(tableData.previousLinkedBookingId || '').trim();
+        const linkedBookingId = String(tableData.linkedBookingId || '').trim();
+        if (previousLinkedBookingId && previousLinkedBookingId !== linkedBookingId) {
+          nextBookings = nextBookings.map((b) =>
+            b.id === previousLinkedBookingId && Number(b.preferredTable) === (oldNumber ?? cleanNumber)
+              ? { ...b, preferredTable: null }
+              : b
+          );
+        }
+        if (linkedBookingId) {
+          const targetBooking = nextBookings.find((b) => b.id === linkedBookingId);
+          nextBookings = nextBookings.map((b) =>
+            b.id === linkedBookingId ? { ...b, preferredTable: cleanNumber } : b
+          );
+          if (
+            targetBooking &&
+            !tableData.status &&
+            savedTable.status === 'Available' &&
+            (targetBooking.status === 'Confirmed' || targetBooking.status === 'Pending')
+          ) {
+            savedTable = { ...savedTable, status: 'Reserved' };
+          }
+        }
+
+        const nextTables = (
+          existing ? list.map((t) => (t.id === existing.id ? savedTable : t)) : [...list, savedTable]
+        ).sort((a, b) => Number(a.number) - Number(b.number));
+
+        // Sync Waiter assignedTables with this table's number and selected waiter
+        const staffList = getStaffForCafe(
+          prev.staffByCafe,
+          matchedCafe || { tenantId: targetKey, id: targetKey }
+        );
+        const nextStaffList = staffList.map((member) => {
+          let assigned = Array.isArray(member.assignedTables)
+            ? [...new Set(member.assignedTables.map(Number).filter((n) => n >= 1))]
+            : [];
+
+          if (oldNumber !== null && oldNumber !== cleanNumber) {
+            assigned = assigned.map((n) => (n === oldNumber ? cleanNumber : n));
+          }
+
+          if (previousStaffId && member.id === previousStaffId && previousStaffId !== nextStaffId) {
+            assigned = assigned.filter((n) => n !== cleanNumber && n !== oldNumber);
+          }
+
+          if (!nextStaffId && member.id === previousStaffId) {
+            assigned = assigned.filter((n) => n !== cleanNumber && n !== oldNumber);
+          }
+
+          if (nextStaffId && member.id === nextStaffId && !assigned.includes(cleanNumber)) {
+            assigned.push(cleanNumber);
+          }
+
+          return {
+            ...member,
+            assignedTables: [...new Set(assigned)].sort((a, b) => a - b),
+          };
+        });
+
+        let nextOrders = prev.ordersByCafe[targetKey] || [];
+        if (oldNumber !== null && oldNumber !== cleanNumber) {
+          nextOrders = nextOrders.map((ord) =>
+            Number(ord.tableNumber) === oldNumber
+              ? { ...ord, tableNumber: cleanNumber, tableLabel: cleanLabel }
+              : ord
+          );
+        }
+
+        return {
+          ...prev,
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [targetKey]: nextTables,
+          },
+          staffByCafe: {
+            ...prev.staffByCafe,
+            [targetKey]: nextStaffList,
+          },
+          bookingsByCafe: {
+            ...prev.bookingsByCafe,
+            [targetKey]: nextBookings,
+          },
+          ordersByCafe: {
+            ...prev.ordersByCafe,
+            [targetKey]: nextOrders,
+          },
+        };
+      });
+
+      return { ok: true, table: savedTable };
+    },
+    [state.tablesByCafe, commitState]
+  );
+
+  const deleteTable = useCallback(
+    (tenantId, tableId) => {
+      const currentTables = state.tablesByCafe[tenantId] || [];
+      const target = currentTables.find((t) => t.id === tableId);
+      if (!target) {
+        return { ok: false, error: 'Table not found.' };
+      }
+
+      const currentOrders = state.ordersByCafe[tenantId] || [];
+      const hasOpenBill = currentOrders.some(
+        (o) => Number(o.tableNumber) === Number(target.number) && o.paymentStatus === 'Unpaid'
+      );
+      if (hasOpenBill) {
+        return {
+          ok: false,
+          error: `Cannot remove ${target.label} while it has an unpaid order. Settle or serve the bill first.`,
+        };
+      }
+
+      commitState((prev) => {
+        const matchedCafe = findMatchingCafe(prev.cafes, tenantId);
+        const targetKey = matchedCafe?.tenantId || tenantId;
+        const nextTables = (prev.tablesByCafe[targetKey] || []).filter((t) => t.id !== tableId);
+        const staffList = getStaffForCafe(
+          prev.staffByCafe,
+          matchedCafe || { tenantId: targetKey, id: targetKey }
+        );
+        const nextStaff = staffList.map((member) => ({
+          ...member,
+          assignedTables: (member.assignedTables || [])
+            .map(Number)
+            .filter((n) => n !== Number(target.number)),
+        }));
+        const nextBookings = (prev.bookingsByCafe[targetKey] || []).map((b) =>
+          Number(b.preferredTable) === Number(target.number) ? { ...b, preferredTable: null } : b
+        );
+
+        return {
+          ...prev,
+          tablesByCafe: {
+            ...prev.tablesByCafe,
+            [targetKey]: nextTables,
+          },
+          staffByCafe: {
+            ...prev.staffByCafe,
+            [targetKey]: nextStaff,
+          },
+          bookingsByCafe: {
+            ...prev.bookingsByCafe,
+            [targetKey]: nextBookings,
+          },
+        };
+      });
+
+      return { ok: true };
+    },
+    [state.tablesByCafe, state.ordersByCafe, commitState]
   );
 
   const updateTableStatus = useCallback(
@@ -812,21 +1041,61 @@ export function CafePlatformProvider({ children }) {
     [commitState]
   );
 
-  const updateBookingStatus = useCallback(
-    (tenantId, bookingId, status) => {
+  const updateBookingAssignment = useCallback(
+    (tenantId, bookingId, updates = {}) => {
       commitState((prev) => {
         const list = prev.bookingsByCafe[tenantId] || [];
         const target = list.find((b) => b.id === bookingId);
+        if (!target) return prev;
+
+        const nextStatus = updates.status !== undefined ? updates.status : target.status;
+        const nextPreferredTable =
+          updates.preferredTable !== undefined
+            ? updates.preferredTable
+              ? Number(updates.preferredTable)
+              : null
+            : target.preferredTable;
+
+        const nextBookings = list.map((b) =>
+          b.id === bookingId
+            ? { ...b, status: nextStatus, preferredTable: nextPreferredTable }
+            : b
+        );
+
         let nextTables = prev.tablesByCafe[tenantId] || [];
 
-        if (target?.preferredTable) {
-          if (status === 'Seated') {
+        if (
+          target.preferredTable &&
+          Number(target.preferredTable) !== Number(nextPreferredTable)
+        ) {
+          const stillHasActiveReservation = nextBookings.some(
+            (b) =>
+              Number(b.preferredTable) === Number(target.preferredTable) &&
+              (b.status === 'Confirmed' || b.status === 'Pending')
+          );
+          if (!stillHasActiveReservation) {
             nextTables = nextTables.map((t) =>
-              t.number === target.preferredTable ? { ...t, status: 'Occupied' } : t
+              Number(t.number) === Number(target.preferredTable) && t.status === 'Reserved'
+                ? { ...t, status: 'Available' }
+                : t
             );
-          } else if (status === 'Cancelled' || status === 'Completed') {
+          }
+        }
+
+        if (nextPreferredTable) {
+          if (nextStatus === 'Seated') {
             nextTables = nextTables.map((t) =>
-              t.number === target.preferredTable && t.status === 'Reserved'
+              Number(t.number) === Number(nextPreferredTable) ? { ...t, status: 'Occupied' } : t
+            );
+          } else if (nextStatus === 'Confirmed' || nextStatus === 'Pending') {
+            nextTables = nextTables.map((t) =>
+              Number(t.number) === Number(nextPreferredTable) && t.status === 'Available'
+                ? { ...t, status: 'Reserved' }
+                : t
+            );
+          } else if (nextStatus === 'Cancelled' || nextStatus === 'Completed') {
+            nextTables = nextTables.map((t) =>
+              Number(t.number) === Number(nextPreferredTable) && t.status === 'Reserved'
                 ? { ...t, status: 'Available' }
                 : t
             );
@@ -837,7 +1106,7 @@ export function CafePlatformProvider({ children }) {
           ...prev,
           bookingsByCafe: {
             ...prev.bookingsByCafe,
-            [tenantId]: list.map((b) => (b.id === bookingId ? { ...b, status } : b)),
+            [tenantId]: nextBookings,
           },
           tablesByCafe: {
             ...prev.tablesByCafe,
@@ -847,6 +1116,13 @@ export function CafePlatformProvider({ children }) {
       });
     },
     [commitState]
+  );
+
+  const updateBookingStatus = useCallback(
+    (tenantId, bookingId, status) => {
+      updateBookingAssignment(tenantId, bookingId, { status });
+    },
+    [updateBookingAssignment]
   );
 
   const resetDemoData = useCallback(() => {
@@ -873,11 +1149,14 @@ export function CafePlatformProvider({ children }) {
       toggleMenuItemAvailability,
       upsertStaff,
       deleteStaff,
+      upsertTable,
+      deleteTable,
       updateTableStatus,
       placeOrder,
       updateOrderStatus,
       recordOrderPayment,
       createBooking,
+      updateBookingAssignment,
       updateBookingStatus,
       resetDemoData,
     }),
@@ -898,11 +1177,14 @@ export function CafePlatformProvider({ children }) {
       toggleMenuItemAvailability,
       upsertStaff,
       deleteStaff,
+      upsertTable,
+      deleteTable,
       updateTableStatus,
       placeOrder,
       updateOrderStatus,
       recordOrderPayment,
       createBooking,
+      updateBookingAssignment,
       updateBookingStatus,
       resetDemoData,
     ]

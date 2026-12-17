@@ -115,7 +115,7 @@ export function TableBookingPage() {
           </div>
 
           <Link
-            to={`/cafe/${tenantId}/table/1`}
+            to={`/cafe/${tenantId}/table/${tables[0]?.number || 1}`}
             className="shrink-0 whitespace-nowrap min-h-[40px] inline-flex items-center rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-[#1B110B] hover:bg-amber-400"
           >
             View Menu

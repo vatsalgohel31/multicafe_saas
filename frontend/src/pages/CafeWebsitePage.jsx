@@ -116,6 +116,12 @@ export function CafeWebsitePage() {
   const menu = state.menuByCafe[tenantId] || [];
   const tables = state.tablesByCafe[tenantId] || [];
 
+  useEffect(() => {
+    if (tables.length > 0 && !tables.some((t) => Number(t.number) === Number(selectedTable))) {
+      setSelectedTable(tables[0].number);
+    }
+  }, [tables, selectedTable]);
+
   const showcaseHighlights = useMemo(() => {
     const featured = menu.filter((item) => item.featured && item.available);
     return (featured.length >= 2 ? featured : menu.filter((m) => m.available)).slice(0, 3);
