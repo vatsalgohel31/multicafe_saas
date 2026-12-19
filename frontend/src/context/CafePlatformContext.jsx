@@ -201,6 +201,84 @@ export function CafePlatformProvider({ children }) {
     };
   }, []);
 
+  // Unified email/password login for Cafe Admin (Manager) and Cafe Staff without Super Admin access
+  const loginCafePortal = useCallback(
+    (email, password) => {
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      const normalizedPassword = String(password || '').trim();
+      if (!normalizedEmail || !normalizedPassword) {
+        return { ok: false, error: 'Please enter both your email address and password.' };
+      }
+
+      // 1. Check Cafe Admin (Manager) credentials across all registered cafes
+      const adminCandidates = state.cafes.filter(
+        (c) => String(c.adminEmail || '').trim().toLowerCase() === normalizedEmail
+      );
+      for (const cafe of adminCandidates) {
+        if (String(cafe.adminPassword || '').trim() === normalizedPassword) {
+          if (cafe.status === 'Suspended') {
+            return {
+              ok: false,
+              error: `${cafe.name} is currently suspended. Please contact platform support.`,
+            };
+          }
+          const nextSession = {
+            role: 'CAFE_ADMIN',
+            name: cafe.adminName,
+            email: cafe.adminEmail,
+            tenantId: cafe.tenantId,
+            impersonatedTenantId: null,
+            loggedInAt: new Date().toISOString(),
+          };
+          commitSession(nextSession);
+          return {
+            ok: true,
+            session: nextSession,
+            redirectTo: `/cafe/${cafe.tenantId}/dashboard`,
+          };
+        }
+      }
+
+      // 2. Check Cafe Staff credentials across all registered cafes
+      for (const cafe of state.cafes) {
+        const staffList = getStaffForCafe(state.staffByCafe, cafe);
+        const member = staffList.find(
+          (s) =>
+            String(s.email || '').trim().toLowerCase() === normalizedEmail &&
+            String(s.password || '').trim() === normalizedPassword
+        );
+        if (member) {
+          if (cafe.status === 'Suspended') {
+            return { ok: false, error: `${cafe.name} is currently suspended.` };
+          }
+          if (member.active === false) {
+            return { ok: false, error: 'This staff account is currently inactive.' };
+          }
+          const nextSession = {
+            role: 'CAFE_STAFF',
+            staffId: member.id,
+            staffRoleTitle: member.role,
+            name: member.name,
+            email: member.email,
+            assignedTables: member.assignedTables || [],
+            tenantId: cafe.tenantId,
+            impersonatedTenantId: null,
+            loggedInAt: new Date().toISOString(),
+          };
+          commitSession(nextSession);
+          return {
+            ok: true,
+            session: nextSession,
+            redirectTo: `/cafe/${cafe.tenantId}/staff`,
+          };
+        }
+      }
+
+      return { ok: false, error: 'Incorrect email or password. Please check your credentials.' };
+    },
+    [state.cafes, state.staffByCafe, commitSession]
+  );
+
   const loginSuperAdmin = useCallback(
     (email, password) => {
       const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -1239,6 +1317,7 @@ export function CafePlatformProvider({ children }) {
       state,
       session,
       loginSuperAdmin,
+      loginCafePortal,
       loginCafeAdmin,
       loginCafeStaff,
       logout,
@@ -1268,6 +1347,7 @@ export function CafePlatformProvider({ children }) {
       state,
       session,
       loginSuperAdmin,
+      loginCafePortal,
       loginCafeAdmin,
       loginCafeStaff,
       logout,

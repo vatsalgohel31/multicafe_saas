@@ -88,7 +88,7 @@ export function SuperAdminDashboardPage() {
   }, [state.cafes, search, statusFilter]);
 
   if (!session || session.role !== 'SUPER_ADMIN') {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/superadmin" replace />;
   }
 
   const openCreateDrawer = () => {
@@ -177,7 +177,7 @@ export function SuperAdminDashboardPage() {
 
   const handleLogout = () => {
     logout();
-    navigate('/');
+    navigate('/superadmin');
   };
 
   return (
