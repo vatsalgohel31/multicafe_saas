@@ -2135,7 +2135,7 @@ export function CafeAdminDashboardPage() {
                         Active &amp; Completed Orders Queue
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Mark orders Paid or Unpaid directly, filter unpaid bills, or inspect details to print receipts.
+                        Filter orders by payment status, update kitchen status, settle bills, or inspect details and receipts.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-[#FAF6F1] p-1 border border-amber-200">
@@ -2175,7 +2175,6 @@ export function CafeAdminDashboardPage() {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {filteredQueueOrders.map((ord) => {
-                          const chosenMethod = rowPaymentMethod[ord.id] || 'UPI';
                           const matchedPayment = payments.find((p) => p.orderId === ord.id);
                           return (
                             <tr key={ord.id} className="hover:bg-amber-50/40">
@@ -2227,52 +2226,16 @@ export function CafeAdminDashboardPage() {
                               </td>
                               <td className="px-3 py-3 text-right">
                                 <div className="flex flex-wrap items-center justify-end gap-1.5">
-                                  {ord.paymentStatus !== 'Paid' ? (
-                                    <>
-                                      <select
-                                        aria-label={`Mode for ${ord.orderNumber}`}
-                                        value={chosenMethod}
-                                        onChange={(e) =>
-                                          setRowPaymentMethod((prev) => ({
-                                            ...prev,
-                                            [ord.id]: e.target.value,
-                                          }))
-                                        }
-                                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-slate-700"
-                                      >
-                                        {PAYMENT_METHODS.map((m) => (
-                                          <option key={m} value={m}>
-                                            {m}
-                                          </option>
-                                        ))}
-                                      </select>
-                                      <button
-                                        type="button"
-                                        onClick={() => handleQuickPayOrder(ord)}
-                                        className="rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
-                                      >
-                                        Mark Paid
-                                      </button>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          setReceiptPayment(matchedPayment || buildFallbackReceipt(ord))
-                                        }
-                                        className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
-                                      >
-                                        Receipt
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => markOrderUnpaid(tenantId, ord.id)}
-                                        className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-semibold text-rose-700 hover:bg-rose-100"
-                                      >
-                                        Mark Unpaid
-                                      </button>
-                                    </>
+                                  {ord.paymentStatus === 'Paid' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setReceiptPayment(matchedPayment || buildFallbackReceipt(ord))
+                                      }
+                                      className="rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                                    >
+                                      Receipt
+                                    </button>
                                   )}
                                   <button
                                     type="button"
