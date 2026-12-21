@@ -6,7 +6,7 @@ import { isValidEmail, validatePasswordField } from '../lib/validation.js';
 
 export function LoginPortalPage() {
   const navigate = useNavigate();
-  const { session, loginCafePortal, logout } = useCafePlatform();
+  const { state, session, loginCafePortal, logout } = useCafePlatform();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,8 +36,14 @@ export function LoginPortalPage() {
     navigate(result.redirectTo);
   };
 
+  const sessionCafe = session?.tenantId
+    ? state.cafes.find((c) => c.tenantId === session.tenantId)
+    : null;
   const hasCafeSession =
-    session && (session.role === 'CAFE_ADMIN' || session.role === 'CAFE_STAFF');
+    session &&
+    (session.role === 'CAFE_ADMIN' || session.role === 'CAFE_STAFF') &&
+    sessionCafe &&
+    sessionCafe.status !== 'Suspended';
   const sessionDashboardLink =
     session?.role === 'CAFE_ADMIN'
       ? `/${session.tenantId}/admin`

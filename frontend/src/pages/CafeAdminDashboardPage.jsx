@@ -387,6 +387,30 @@ export function CafeAdminDashboardPage() {
     );
   }
 
+  if (cafe.status === 'Suspended' && session?.role !== 'SUPER_ADMIN') {
+    return (
+      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <p className="text-xs font-bold uppercase tracking-wider text-rose-700">Service Turned Off</p>
+        <h1 className="font-display text-2xl font-bold text-[#3B2314]">
+          {cafe.name} Is Currently Suspended
+        </h1>
+        <p className="text-sm text-slate-600 max-w-md">
+          This cafe&apos;s admin portal and website are offline because service is turned off by the platform administrator.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            logout();
+            navigate('/');
+          }}
+          className="rounded-xl bg-[#3B2314] px-4 py-2 text-sm font-semibold text-white hover:bg-[#52301B]"
+        >
+          Back to Login
+        </button>
+      </div>
+    );
+  }
+
   const dailyRevenue = payments.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const unpaidOrders = orders.filter((o) => o.paymentStatus !== 'Paid');
   const paidOrders = orders.filter((o) => o.paymentStatus === 'Paid');

@@ -623,7 +623,7 @@ export function CafePlatformProvider({ children }) {
         ...prev,
         cafes: prev.cafes.map((cafe) => {
           if (cafe.tenantId !== tenantId) return cafe;
-          const nextStatus = cafe.status === 'Active' ? 'Suspended' : 'Active';
+          const nextStatus = cafe.status === 'Suspended' ? 'Active' : 'Suspended';
           return { ...cafe, status: nextStatus };
         }),
       }));

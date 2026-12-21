@@ -184,6 +184,23 @@ export function CafeWebsitePage() {
     );
   }
 
+  if (cafe.status === 'Suspended') {
+    return (
+      <div className="min-h-screen bg-[#0E0E10] text-amber-50 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <Coffee className="h-10 w-10 text-rose-400" />
+        <p className="font-mono-label text-xs uppercase tracking-[0.2em] text-rose-400">
+          Service Off
+        </p>
+        <h1 className="font-editorial text-3xl sm:text-4xl text-white">
+          {cafe.name} Is Temporarily Unavailable
+        </h1>
+        <p className="text-sm text-zinc-400 max-w-md">
+          This cafe&apos;s website, table ordering, and bookings are currently offline because service is turned off.
+        </p>
+      </div>
+    );
+  }
+
   const handleHeroPointer = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = (e.clientX - rect.left) / rect.width - 0.5;

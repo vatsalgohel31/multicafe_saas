@@ -115,6 +115,20 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
     );
   }
 
+  if (cafe.status === 'Suspended') {
+    return (
+      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="text-xs font-bold uppercase tracking-wider text-rose-700">Service Off</p>
+        <h1 className="font-display text-2xl font-bold text-[#3B2314]">
+          {cafe.name} Ordering Unavailable
+        </h1>
+        <p className="text-sm text-slate-600 max-w-md">
+          Table ordering for this cafe is temporarily unavailable because service is turned off.
+        </p>
+      </div>
+    );
+  }
+
   const addToCart = (item) => {
     setCart((prev) => {
       const existing = prev.find((c) => c.id === item.id);

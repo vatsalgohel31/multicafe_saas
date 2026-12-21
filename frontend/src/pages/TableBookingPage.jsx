@@ -53,6 +53,20 @@ export function TableBookingPage() {
     );
   }
 
+  if (cafe.status === 'Suspended') {
+    return (
+      <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-3">
+        <p className="text-xs font-bold uppercase tracking-wider text-rose-700">Service Off</p>
+        <h1 className="font-display text-2xl font-bold text-[#3B2314]">
+          {cafe.name} Reservations Unavailable
+        </h1>
+        <p className="text-sm text-slate-600 max-w-md">
+          Table bookings for this cafe are currently unavailable because service is turned off.
+        </p>
+      </div>
+    );
+  }
+
   const handleSubmit = (e) => {
     e.preventDefault();
     setError('');
