@@ -6,6 +6,8 @@ import {
   ArrowLeft,
   CalendarDays,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Coffee,
   Copy,
   CreditCard,
@@ -39,7 +41,12 @@ import {
   SEATING_TYPES,
 } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
-import { formatDateTime, formatRupees, formatShortTime } from '../lib/currency.js';
+import {
+  formatDateTime,
+  formatRupees,
+  formatShortDate,
+  formatShortTime,
+} from '../lib/currency.js';
 import {
   isValidEmail,
   isValidItemCode,
@@ -121,6 +128,20 @@ const EMPTY_CATEGORY_FORM = {
   active: true,
   mappedItemIds: [],
 };
+
+function getPaginationRange(currentPage, totalPages) {
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const pages = [1];
+  const start = Math.max(2, currentPage - 1);
+  const end = Math.min(totalPages - 1, currentPage + 1);
+  if (start > 2) pages.push('ellipsis-left');
+  for (let p = start; p <= end; p += 1) pages.push(p);
+  if (end < totalPages - 1) pages.push('ellipsis-right');
+  pages.push(totalPages);
+  return pages;
+}
 
 export function CafeAdminDashboardPage() {
   const { tenantId } = useParams();
@@ -212,6 +233,8 @@ export function CafeAdminDashboardPage() {
   const [receiptPayment, setReceiptPayment] = useState(null);
   const [copiedTable, setCopiedTable] = useState(null);
   const [orderPaymentFilter, setOrderPaymentFilter] = useState('All');
+  const [orderPage, setOrderPage] = useState(1);
+  const [orderPageSize, setOrderPageSize] = useState(5);
   const [billingFilter, setBillingFilter] = useState('All');
   const [rowPaymentMethod, setRowPaymentMethod] = useState({});
 
@@ -263,6 +286,10 @@ export function CafeAdminDashboardPage() {
       setTableZoneFilter('All');
     }
   }, [cafeSeatingZones, tableZoneFilter]);
+
+  useEffect(() => {
+    setOrderPage(1);
+  }, [tenantId, orderPaymentFilter, orderPageSize]);
 
   const filteredSeatingZones = useMemo(() => {
     const q = seatingSearch.trim().toLowerCase();
@@ -375,6 +402,18 @@ export function CafeAdminDashboardPage() {
     if (orderPaymentFilter === 'Paid') return ord.paymentStatus === 'Paid';
     return true;
   });
+
+  const totalOrderPages = Math.max(
+    1,
+    Math.ceil(filteredQueueOrders.length / orderPageSize)
+  );
+  const safeOrderPage = Math.min(Math.max(1, orderPage), totalOrderPages);
+  const orderStartIndex = (safeOrderPage - 1) * orderPageSize;
+  const paginatedQueueOrders = filteredQueueOrders.slice(
+    orderStartIndex,
+    orderStartIndex + orderPageSize
+  );
+  const orderPageNumbers = getPaginationRange(safeOrderPage, totalOrderPages);
 
   const filteredBillingOrders = orders.filter((ord) => {
     if (billingFilter === 'Unpaid') return ord.paymentStatus !== 'Paid';
@@ -2174,14 +2213,18 @@ export function CafeAdminDashboardPage() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {filteredQueueOrders.map((ord) => {
+                        {paginatedQueueOrders.map((ord) => {
                           const matchedPayment = payments.find((p) => p.orderId === ord.id);
+                          const orderDateLabel = formatShortDate(ord.createdAt);
+                          const orderTimeLabel = formatShortTime(ord.createdAt);
                           return (
                             <tr key={ord.id} className="hover:bg-amber-50/40">
                               <td className="px-3 py-3 font-semibold text-[#3B2314]">
                                 {ord.orderNumber}
-                                <span className="block text-[11px] font-normal text-slate-500">
-                                  {formatShortTime(ord.createdAt)}
+                                <span className="block text-[11px] font-normal text-slate-500 whitespace-nowrap">
+                                  {orderDateLabel
+                                    ? `${orderDateLabel} · ${orderTimeLabel}`
+                                    : orderTimeLabel}
                                 </span>
                               </td>
                               <td className="px-3 py-3">
@@ -2259,6 +2302,93 @@ export function CafeAdminDashboardPage() {
                       </tbody>
                     </table>
                   </div>
+
+                  {filteredQueueOrders.length > 0 && (
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-t border-amber-100 pt-4">
+                      <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600">
+                        <span>
+                          Showing{' '}
+                          <strong className="text-[#3B2314]">{orderStartIndex + 1}</strong>
+                          {'–'}
+                          <strong className="text-[#3B2314]">
+                            {Math.min(
+                              orderStartIndex + orderPageSize,
+                              filteredQueueOrders.length
+                            )}
+                          </strong>{' '}
+                          of{' '}
+                          <strong className="text-[#3B2314]">
+                            {filteredQueueOrders.length}
+                          </strong>{' '}
+                          {filteredQueueOrders.length === 1 ? 'order' : 'orders'}
+                        </span>
+                        <label className="inline-flex items-center gap-1.5">
+                          <span className="text-slate-500">Rows per page:</span>
+                          <select
+                            aria-label="Orders per page"
+                            value={orderPageSize}
+                            onChange={(e) => setOrderPageSize(Number(e.target.value))}
+                            className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-semibold text-[#3B2314]"
+                          >
+                            {[5, 10, 20, 50].map((size) => (
+                              <option key={size} value={size}>
+                                {size}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setOrderPage((p) => Math.max(1, p - 1))}
+                          disabled={safeOrderPage <= 1}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          <ChevronLeft className="h-3.5 w-3.5" />
+                          Previous
+                        </button>
+
+                        {orderPageNumbers.map((pageItem) =>
+                          typeof pageItem === 'number' ? (
+                            <button
+                              key={pageItem}
+                              type="button"
+                              onClick={() => setOrderPage(pageItem)}
+                              aria-current={safeOrderPage === pageItem ? 'page' : undefined}
+                              className={`min-w-[32px] rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
+                                safeOrderPage === pageItem
+                                  ? 'bg-[#3B2314] text-white'
+                                  : 'border border-slate-300 bg-white text-slate-700 hover:bg-amber-50'
+                              }`}
+                            >
+                              {pageItem}
+                            </button>
+                          ) : (
+                            <span
+                              key={pageItem}
+                              className="px-1.5 text-xs font-semibold text-slate-400"
+                            >
+                              ...
+                            </span>
+                          )
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOrderPage((p) => Math.min(totalOrderPages, p + 1))
+                          }
+                          disabled={safeOrderPage >= totalOrderPages}
+                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-40 disabled:cursor-not-allowed"
+                        >
+                          Next
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Counter Billing / Point of Sale Builder */}

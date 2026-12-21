@@ -18,6 +18,17 @@ export function formatShortTime(isoString) {
   });
 }
 
+export function formatShortDate(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
 export function formatDateTime(isoString) {
   if (!isoString) return '';
   const date = new Date(isoString);
