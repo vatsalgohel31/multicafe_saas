@@ -24,6 +24,8 @@ export const SEATING_TYPES = [
   'Bar / Counter',
 ];
 
+export const GUEST_CAPACITY_PRESETS = [2, 4, 6, 8, 10];
+
 export function createStarterCategoriesForCafe(cafeId) {
   const descriptions = {
     'Hot Coffee': 'Single-estate espresso & hot pours',
@@ -44,16 +46,33 @@ export function createStarterCategoriesForCafe(cafeId) {
 
 export function createStarterSeatingZonesForCafe(cafeId) {
   const meta = {
-    Window: { type: 'Window', description: 'Bright street-side window tables' },
-    'Main Hall': { type: 'Indoor', description: 'Central espresso bar dining floor' },
-    'Garden Patio': { type: 'Outdoor', description: 'Open-air courtyard and patio seating' },
-    Lounge: { type: 'VIP / Private', description: 'Cozy sofa booths and quiet lounge tables' },
+    Window: {
+      type: 'Window',
+      chairsCount: 2,
+      description: 'Bright street-side window tables',
+    },
+    'Main Hall': {
+      type: 'Indoor',
+      chairsCount: 4,
+      description: 'Central espresso bar dining floor',
+    },
+    'Garden Patio': {
+      type: 'Outdoor',
+      chairsCount: 4,
+      description: 'Open-air courtyard and patio seating',
+    },
+    Lounge: {
+      type: 'VIP / Private',
+      chairsCount: 6,
+      description: 'Cozy sofa booths and quiet lounge tables',
+    },
   };
 
   return DEFAULT_SEATING_ZONES.map((name, idx) => ({
     id: `${cafeId}-zone-${idx + 1}`,
     name,
     seatingType: meta[name]?.type || 'Indoor',
+    chairsCount: meta[name]?.chairsCount || 4,
     description: meta[name]?.description || '',
     active: true,
   }));

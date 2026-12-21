@@ -18,6 +18,16 @@ export function TableBookingPage() {
 
   const cafe = state.cafes.find((c) => c.tenantId === tenantId);
   const tables = state.tablesByCafe[tenantId] || [];
+  const seatingZones = state.seatingZonesByCafe?.[tenantId] || [];
+  const maxCapacity = Math.min(
+    50,
+    Math.max(
+      12,
+      ...tables.map((t) => Number(t.seats) || 0),
+      ...seatingZones.map((z) => Number(z.chairsCount) || 0)
+    )
+  );
+  const guestOptions = Array.from({ length: maxCapacity }, (_, idx) => idx + 1);
 
   const [form, setForm] = useState({
     customerName: '',
@@ -54,8 +64,8 @@ export function TableBookingPage() {
     }
 
     const guestsNum = Number(form.guests);
-    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > 12) {
-      setError('Number of guests must be between 1 and 12.');
+    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > maxCapacity) {
+      setError(`Number of guests must be between 1 and ${maxCapacity}.`);
       return;
     }
 
@@ -239,7 +249,7 @@ export function TableBookingPage() {
                     onChange={(e) => setForm((p) => ({ ...p, guests: Number(e.target.value) }))}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm focus:border-amber-600 focus:outline-none"
                   >
-                    {[1, 2, 3, 4, 5, 6, 7, 8].map((count) => (
+                    {guestOptions.map((count) => (
                       <option key={count} value={count}>
                         {count} {count === 1 ? 'Guest' : 'Guests'}
                       </option>

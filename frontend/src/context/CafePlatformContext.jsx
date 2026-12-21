@@ -104,6 +104,18 @@ function reconcilePlatformState(parsed) {
               id: z.id || `${key}-zone-${idx + 1}`,
               name: String(z.name || '').trim(),
               seatingType: String(z.seatingType || 'Indoor').trim() || 'Indoor',
+              chairsCount: Math.max(
+                1,
+                Math.min(
+                  50,
+                  Number(z.chairsCount) ||
+                    (String(z.name || '').trim().toLowerCase() === 'window'
+                      ? 2
+                      : String(z.name || '').trim().toLowerCase() === 'lounge'
+                        ? 6
+                        : 4)
+                )
+              ),
               description: String(z.description || '').trim(),
               active: z.active ?? true,
             }))
@@ -120,6 +132,7 @@ function reconcilePlatformState(parsed) {
           id: `${key}-zone-${baseZones.length + 1}`,
           name: zName,
           seatingType: 'Indoor',
+          chairsCount: Math.max(1, Math.min(50, Number(tbl.seats) || 4)),
           description: '',
           active: true,
         });
@@ -794,6 +807,15 @@ export function CafePlatformProvider({ children }) {
         return { ok: false, error: 'Seating arrangement name is required.' };
       }
 
+      const parsedChairs = Number(zoneData.chairsCount ?? 4);
+      if (!Number.isFinite(parsedChairs) || parsedChairs < 1 || parsedChairs > 50) {
+        return {
+          ok: false,
+          error: 'Chairs / number of guests must be between 1 and 50.',
+        };
+      }
+      const cleanChairs = Math.round(parsedChairs);
+
       const matchedCafe = findMatchingCafe(state.cafes, tenantId);
       const targetKey = matchedCafe?.tenantId || tenantId;
       const latest = state.seatingZonesByCafe?.[targetKey] ? state : readStoredState();
@@ -818,6 +840,7 @@ export function CafePlatformProvider({ children }) {
               ...existing,
               name: cleanName,
               seatingType: String(zoneData.seatingType || 'Indoor').trim() || 'Indoor',
+              chairsCount: cleanChairs,
               description: String(zoneData.description || '').trim(),
               active: zoneData.active ?? true,
             }
@@ -825,6 +848,7 @@ export function CafePlatformProvider({ children }) {
               id: `${targetKey}-zone-${Date.now()}`,
               name: cleanName,
               seatingType: String(zoneData.seatingType || 'Indoor').trim() || 'Indoor',
+              chairsCount: cleanChairs,
               description: String(zoneData.description || '').trim(),
               active: zoneData.active ?? true,
             };
@@ -846,13 +870,21 @@ export function CafePlatformProvider({ children }) {
             nextZones.find((z) => z.id !== savedZone.id)?.name || cleanName;
           nextTables = nextTables.map((t) => {
             if (mappedSet.has(t.id)) {
-              return { ...t, zone: cleanName };
+              return {
+                ...t,
+                zone: cleanName,
+                ...(zoneData.syncTableSeats ? { seats: cleanChairs } : {}),
+              };
             }
             if (existing && t.zone === cleanName && fallbackZone !== cleanName) {
               return { ...t, zone: fallbackZone };
             }
             return t;
           });
+        } else if (zoneData.syncTableSeats) {
+          nextTables = nextTables.map((t) =>
+            t.zone === cleanName ? { ...t, seats: cleanChairs } : t
+          );
         }
 
         return {
@@ -1043,7 +1075,7 @@ export function CafePlatformProvider({ children }) {
 
         const cleanLabel =
           String(tableData.label || '').trim() || `Table ${cleanNumber}`;
-        const cleanSeats = Math.max(1, Math.min(24, Number(tableData.seats) || 4));
+        const cleanSeats = Math.max(1, Math.min(50, Number(tableData.seats) || 4));
         const cleanZone = String(tableData.zone || '').trim() || 'Main Hall';
         const cleanStatus = tableData.status || existing?.status || 'Available';
 

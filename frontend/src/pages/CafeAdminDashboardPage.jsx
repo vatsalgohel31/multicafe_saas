@@ -18,6 +18,7 @@ import {
   LayoutGrid,
   LogOut,
   Menu,
+  Minus,
   Pencil,
   Plus,
   QrCode,
@@ -32,6 +33,7 @@ import {
 import {
   CATEGORY_TAGS,
   DEFAULT_SEATING_ZONES,
+  GUEST_CAPACITY_PRESETS,
   MENU_CATEGORIES,
   PAYMENT_METHODS,
   SEATING_TYPES,
@@ -104,6 +106,8 @@ const EMPTY_SEATING_FORM = {
   id: null,
   name: '',
   seatingType: 'Indoor',
+  chairsCount: 4,
+  syncTableSeats: false,
   description: '',
   active: true,
   mappedTableIds: [],
@@ -199,6 +203,7 @@ export function CafeAdminDashboardPage() {
   const [seatingForm, setSeatingForm] = useState(EMPTY_SEATING_FORM);
   const [seatingFormError, setSeatingFormError] = useState('');
   const [seatingActionError, setSeatingActionError] = useState('');
+  const [seatingSyncNotice, setSeatingSyncNotice] = useState('');
   const [seatingSearch, setSeatingSearch] = useState('');
   const [seatingTableSearch, setSeatingTableSearch] = useState('');
   const [confirmDeleteSeatingId, setConfirmDeleteSeatingId] = useState(null);
@@ -229,6 +234,7 @@ export function CafeAdminDashboardPage() {
       id: `${tenantId}-zone-${idx + 1}`,
       name,
       seatingType: name === 'Window' ? 'Window' : name === 'Garden Patio' ? 'Outdoor' : 'Indoor',
+      chairsCount: name === 'Window' ? 2 : name === 'Lounge' ? 6 : 4,
       description: '',
       active: true,
     }));
@@ -579,11 +585,13 @@ export function CafeAdminDashboardPage() {
     setTableActionError('');
     const maxNum = tables.reduce((max, t) => Math.max(max, Number(t.number) || 0), 0);
     const nextNum = Math.min(99, maxNum + 1);
+    const defaultZone = cafeSeatingZones[0];
     setTableForm({
       ...EMPTY_TABLE_FORM,
       number: nextNum,
       label: `Table ${nextNum}`,
-      zone: cafeSeatingZones[0]?.name || 'Main Hall',
+      seats: Number(defaultZone?.chairsCount) || 4,
+      zone: defaultZone?.name || 'Main Hall',
       assignedStaffId: staffList[0]?.id || '',
       linkedBookingId: '',
       previousLinkedBookingId: '',
@@ -594,9 +602,12 @@ export function CafeAdminDashboardPage() {
   const openAddSeating = () => {
     setSeatingFormError('');
     setSeatingActionError('');
+    setSeatingSyncNotice('');
     setSeatingTableSearch('');
     setSeatingForm({
       ...EMPTY_SEATING_FORM,
+      chairsCount: 4,
+      syncTableSeats: false,
       mappedTableIds: [],
     });
     setSeatingDrawerOpen(true);
@@ -605,11 +616,14 @@ export function CafeAdminDashboardPage() {
   const openEditSeating = (zoneObj) => {
     setSeatingFormError('');
     setSeatingActionError('');
+    setSeatingSyncNotice('');
     setSeatingTableSearch('');
     setSeatingForm({
       id: zoneObj.id,
       name: zoneObj.name,
       seatingType: zoneObj.seatingType || 'Indoor',
+      chairsCount: Number(zoneObj.chairsCount) || 4,
+      syncTableSeats: false,
       description: zoneObj.description || '',
       active: zoneObj.active ?? true,
       mappedTableIds: tables
@@ -641,6 +655,12 @@ export function CafeAdminDashboardPage() {
       return;
     }
 
+    const chairsVal = Number(seatingForm.chairsCount);
+    if (!Number.isInteger(chairsVal) || chairsVal < 1 || chairsVal > 50) {
+      setSeatingFormError('Chairs / number of guests must be a whole number between 1 and 50.');
+      return;
+    }
+
     const descErr = validateTextField(seatingForm.description, 'Description', {
       min: 2,
       max: 160,
@@ -651,16 +671,59 @@ export function CafeAdminDashboardPage() {
       return;
     }
 
-    const result = upsertSeatingArrangement(tenantId, seatingForm);
+    const result = upsertSeatingArrangement(tenantId, {
+      ...seatingForm,
+      chairsCount: chairsVal,
+    });
     if (!result.ok) {
       setSeatingFormError(result.error);
       return;
     }
+    if (seatingForm.syncTableSeats) {
+      setSeatingSyncNotice(
+        `Saved "${seatingForm.name.trim()}" (${chairsVal} chairs / guests) and updated mapped tables.`
+      );
+    }
     setSeatingDrawerOpen(false);
+  };
+
+  const handleAdjustZoneChairs = (zoneObj, delta) => {
+    setSeatingActionError('');
+    setSeatingSyncNotice('');
+    const current = Number(zoneObj.chairsCount) || 4;
+    const nextCount = Math.max(1, Math.min(50, current + delta));
+    if (nextCount === current) return;
+    const result = upsertSeatingArrangement(tenantId, {
+      ...zoneObj,
+      chairsCount: nextCount,
+      syncTableSeats: false,
+    });
+    if (!result.ok) {
+      setSeatingActionError(result.error);
+    }
+  };
+
+  const handleSyncChairsToTables = (zoneObj) => {
+    setSeatingActionError('');
+    const chairsVal = Math.max(1, Math.min(50, Number(zoneObj.chairsCount) || 4));
+    const result = upsertSeatingArrangement(tenantId, {
+      ...zoneObj,
+      chairsCount: chairsVal,
+      syncTableSeats: true,
+    });
+    if (!result.ok) {
+      setSeatingActionError(result.error);
+      return;
+    }
+    const mappedCount = tables.filter((t) => t.zone === zoneObj.name).length;
+    setSeatingSyncNotice(
+      `Applied ${chairsVal} chairs / guests to ${mappedCount} mapped ${mappedCount === 1 ? 'table' : 'tables'} in "${zoneObj.name}".`
+    );
   };
 
   const handleDeleteSeating = (zoneId) => {
     setSeatingActionError('');
+    setSeatingSyncNotice('');
     const result = deleteSeatingArrangement(tenantId, zoneId);
     if (!result.ok) {
       setSeatingActionError(result.error);
@@ -706,8 +769,8 @@ export function CafeAdminDashboardPage() {
       return;
     }
     const seatsVal = Number(tableForm.seats);
-    if (!Number.isInteger(seatsVal) || seatsVal < 1 || seatsVal > 24) {
-      setTableFormError('Seating capacity must be between 1 and 24 guests.');
+    if (!Number.isInteger(seatsVal) || seatsVal < 1 || seatsVal > 50) {
+      setTableFormError('Chairs / seating capacity must be between 1 and 50 guests.');
       return;
     }
     const zoneErr = validateTextField(tableForm.zone, 'Floor Zone', { min: 2, max: 30 });
@@ -838,8 +901,8 @@ export function CafeAdminDashboardPage() {
       return;
     }
     const guestsNum = Number(bookingForm.guests);
-    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > 20) {
-      setBookingFormError('Number of guests must be between 1 and 20.');
+    if (Number.isNaN(guestsNum) || guestsNum < 1 || guestsNum > 50) {
+      setBookingFormError('Number of guests must be between 1 and 50.');
       return;
     }
 
@@ -1805,7 +1868,7 @@ export function CafeAdminDashboardPage() {
                         Seating Arrangements ({cafeSeatingZones.length})
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Create custom seating sections (like VIP Lounge, Rooftop, Patio, AC Hall), update or delete them, and map dining tables directly.
+                        Create custom seating sections, set chairs / number of guests per table, update or delete them, and sync mapped tables directly.
                       </p>
                     </div>
 
@@ -1839,6 +1902,19 @@ export function CafeAdminDashboardPage() {
                     </div>
                   </div>
 
+                  {seatingSyncNotice && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-medium text-emerald-800 flex items-center justify-between gap-3">
+                      <span>{seatingSyncNotice}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSeatingSyncNotice('')}
+                        className="font-semibold underline shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+
                   {seatingActionError && (
                     <div
                       role="alert"
@@ -1859,6 +1935,7 @@ export function CafeAdminDashboardPage() {
                     {filteredSeatingZones.map((zoneObj) => {
                       const mappedTables = tables.filter((t) => t.zone === zoneObj.name);
                       const totalSeats = mappedTables.reduce((sum, t) => sum + (Number(t.seats) || 0), 0);
+                      const zoneChairs = Math.max(1, Number(zoneObj.chairsCount) || 4);
                       const isConfirmingDelete = confirmDeleteSeatingId === zoneObj.id;
 
                       return (
@@ -1890,6 +1967,9 @@ export function CafeAdminDashboardPage() {
                                   >
                                     {zoneObj.seatingType || 'Indoor'}
                                   </span>
+                                  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
+                                    {zoneChairs} {zoneChairs === 1 ? 'Chair / Guest' : 'Chairs / Guests'}
+                                  </span>
                                   <span
                                     className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
                                       zoneObj.active !== false
@@ -1906,7 +1986,7 @@ export function CafeAdminDashboardPage() {
                                   {mappedTables.length} {mappedTables.length === 1 ? 'Table' : 'Tables'}
                                 </span>
                                 <p className="mt-1 text-[11px] font-medium text-slate-500">
-                                  {totalSeats} Total Seats
+                                  {totalSeats} Total Guest Seats
                                 </p>
                               </div>
                             </div>
@@ -1914,6 +1994,49 @@ export function CafeAdminDashboardPage() {
                             {zoneObj.description && (
                               <p className="text-xs text-slate-600">{zoneObj.description}</p>
                             )}
+
+                            <div className="rounded-xl border border-amber-200/80 bg-[#FAF6F1] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                                  Chairs / No. of Guests
+                                </p>
+                                <p className="text-[11px] text-slate-500">
+                                  Default guests per table
+                                </p>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustZoneChairs(zoneObj, -1)}
+                                  disabled={zoneChairs <= 1}
+                                  title="Decrease chairs / guests"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
+                                <span className="min-w-[68px] text-center rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs font-bold text-[#3B2314]">
+                                  {zoneChairs} {zoneChairs === 1 ? 'Guest' : 'Guests'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleAdjustZoneChairs(zoneObj, 1)}
+                                  disabled={zoneChairs >= 50}
+                                  title="Increase chairs / guests"
+                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                                {mappedTables.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleSyncChairsToTables(zoneObj)}
+                                    className="rounded-lg border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-200 transition"
+                                  >
+                                    Apply to Tables
+                                  </button>
+                                )}
+                              </div>
+                            </div>
 
                             <div className="space-y-1.5 pt-1">
                               <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -1926,7 +2049,7 @@ export function CafeAdminDashboardPage() {
                                       key={tbl.id}
                                       className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
                                     >
-                                      {tbl.label} ({tbl.seats} seats)
+                                      {tbl.label} ({tbl.seats} {tbl.seats === 1 ? 'Guest' : 'Guests'})
                                     </span>
                                   ))}
                                 </div>
@@ -3384,11 +3507,11 @@ export function CafeAdminDashboardPage() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Guests</label>
+              <label className="block text-xs font-semibold text-slate-700">Number of Guests</label>
               <input
                 type="number"
                 min={1}
-                max={12}
+                max={50}
                 value={bookingForm.guests}
                 onChange={(e) => setBookingForm((p) => ({ ...p, guests: Number(e.target.value) }))}
                 className="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
@@ -3790,23 +3913,53 @@ export function CafeAdminDashboardPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Seats *</label>
-              <input
-                type="number"
-                min={1}
-                max={24}
-                required
-                value={tableForm.seats}
-                onChange={(e) =>
-                  setTableForm((p) => ({
-                    ...p,
-                    seats: e.target.value === '' ? '' : Number(e.target.value),
-                  }))
-                }
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
+              <label className="block text-xs font-semibold text-slate-700">
+                Chairs / No. of Guests *
+              </label>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTableForm((p) => ({
+                      ...p,
+                      seats: Math.max(1, (Number(p.seats) || 1) - 1),
+                    }))
+                  }
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                  title="Decrease chairs / guests"
+                >
+                  <Minus className="h-4 w-4" />
+                </button>
+                <input
+                  type="number"
+                  min={1}
+                  max={50}
+                  required
+                  value={tableForm.seats}
+                  onChange={(e) =>
+                    setTableForm((p) => ({
+                      ...p,
+                      seats: e.target.value === '' ? '' : Number(e.target.value),
+                    }))
+                  }
+                  className="w-full rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setTableForm((p) => ({
+                      ...p,
+                      seats: Math.min(50, (Number(p.seats) || 0) + 1),
+                    }))
+                  }
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                  title="Increase chairs / guests"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1">
@@ -3815,15 +3968,23 @@ export function CafeAdminDashboardPage() {
               </label>
               <select
                 value={tableForm.zone}
-                onChange={(e) => setTableForm((p) => ({ ...p, zone: e.target.value }))}
+                onChange={(e) => {
+                  const nextZoneName = e.target.value;
+                  const matchedZone = cafeSeatingZones.find((z) => z.name === nextZoneName);
+                  setTableForm((p) => ({
+                    ...p,
+                    zone: nextZoneName,
+                    seats: !p.id && matchedZone?.chairsCount ? Number(matchedZone.chairsCount) : p.seats,
+                  }));
+                }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
               >
                 {(cafeSeatingZones.some((z) => z.name === tableForm.zone)
                   ? cafeSeatingZones
-                  : [{ id: tableForm.zone, name: tableForm.zone }, ...cafeSeatingZones]
+                  : [{ id: tableForm.zone, name: tableForm.zone, chairsCount: tableForm.seats }, ...cafeSeatingZones]
                 ).map((z) => (
                   <option key={z.id} value={z.name}>
-                    {z.name}
+                    {z.name} ({z.chairsCount || 4} Guests)
                   </option>
                 ))}
               </select>
@@ -4145,6 +4306,85 @@ export function CafeAdminDashboardPage() {
             </div>
           </div>
 
+          <div className="rounded-xl border border-amber-200/80 bg-[#FAF6F1] p-3.5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700">
+                Chairs / Number of Guests (Per Table) *
+              </label>
+              <span className="text-[11px] font-medium text-slate-500">1 to 50 guests</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  setSeatingForm((p) => ({
+                    ...p,
+                    chairsCount: Math.max(1, (Number(p.chairsCount) || 1) - 1),
+                  }))
+                }
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                title="Decrease chairs / guests"
+              >
+                <Minus className="h-4 w-4" />
+              </button>
+              <input
+                type="number"
+                min={1}
+                max={50}
+                required
+                value={seatingForm.chairsCount}
+                onChange={(e) =>
+                  setSeatingForm((p) => ({
+                    ...p,
+                    chairsCount: e.target.value === '' ? '' : Number(e.target.value),
+                  }))
+                }
+                className="w-24 rounded-xl border border-slate-300 bg-white px-3 py-2 text-center text-sm font-bold text-[#3B2314]"
+              />
+              <button
+                type="button"
+                onClick={() =>
+                  setSeatingForm((p) => ({
+                    ...p,
+                    chairsCount: Math.min(50, (Number(p.chairsCount) || 0) + 1),
+                  }))
+                }
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                title="Increase chairs / guests"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+              <div className="flex flex-wrap gap-1.5">
+                {GUEST_CAPACITY_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSeatingForm((p) => ({ ...p, chairsCount: preset }))}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                      Number(seatingForm.chairsCount) === preset
+                        ? 'border-[#3B2314] bg-[#3B2314] text-white'
+                        : 'border-slate-300 bg-white text-slate-700 hover:border-amber-400'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                checked={Boolean(seatingForm.syncTableSeats)}
+                onChange={(e) =>
+                  setSeatingForm((p) => ({ ...p, syncTableSeats: e.target.checked }))
+                }
+                className="accent-[#3B2314]"
+              />
+              Update chairs / number of guests on all mapped tables to match (
+              {Number(seatingForm.chairsCount) || 4} guests)
+            </label>
+          </div>
+
           <div className="space-y-1">
             <label className="block text-xs font-semibold text-slate-700">
               Description (Optional)
@@ -4234,7 +4474,7 @@ export function CafeAdminDashboardPage() {
                           className="accent-[#3B2314] shrink-0"
                         />
                         <span className="font-semibold text-slate-900 truncate">
-                          {tbl.label} ({tbl.seats} Seats)
+                          {tbl.label} ({tbl.seats} {tbl.seats === 1 ? 'Guest' : 'Guests'})
                         </span>
                       </span>
                       <span className="shrink-0 text-[11px] text-slate-500">
