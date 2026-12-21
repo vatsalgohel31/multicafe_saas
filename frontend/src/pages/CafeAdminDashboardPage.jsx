@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -12,6 +12,7 @@ import {
   Eye,
   EyeOff,
   IndianRupee,
+  Layers,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -27,7 +28,11 @@ import {
   UtensilsCrossed,
   X,
 } from 'lucide-react';
-import { MENU_CATEGORIES, PAYMENT_METHODS } from '../data/demoData.js';
+import {
+  CATEGORY_TAGS,
+  MENU_CATEGORIES,
+  PAYMENT_METHODS,
+} from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatDateTime, formatRupees, formatShortTime } from '../lib/currency.js';
 import {
@@ -50,6 +55,7 @@ const TABS = [
   { id: 'orders', label: 'Orders & Billing Counter', icon: ShoppingBag },
   { id: 'bookings', label: 'Table Bookings', icon: CalendarDays },
   { id: 'menu', label: 'Menu Management', icon: UtensilsCrossed },
+  { id: 'categories', label: 'Menu Categories', icon: Layers },
   { id: 'staff', label: 'Staff Management', icon: Users },
   { id: 'qr', label: 'Generate Table QR Links', icon: QrCode },
   { id: 'payments', label: 'Billing & Payments', icon: CreditCard },
@@ -92,6 +98,15 @@ const EMPTY_TABLE_FORM = {
   previousLinkedBookingId: '',
 };
 
+const EMPTY_CATEGORY_FORM = {
+  id: null,
+  name: '',
+  tag: 'Special Category',
+  description: '',
+  active: true,
+  mappedItemIds: [],
+};
+
 export function CafeAdminDashboardPage() {
   const { tenantId } = useParams();
   const navigate = useNavigate();
@@ -103,6 +118,8 @@ export function CafeAdminDashboardPage() {
     upsertMenuItem,
     deleteMenuItem,
     toggleMenuItemAvailability,
+    upsertMenuCategory,
+    deleteMenuCategory,
     upsertStaff,
     deleteStaff,
     upsertTable,
@@ -145,6 +162,14 @@ export function CafeAdminDashboardPage() {
   const [menuSearch, setMenuSearch] = useState('');
   const [menuCategoryFilter, setMenuCategoryFilter] = useState('All');
 
+  const [categoryDrawerOpen, setCategoryDrawerOpen] = useState(false);
+  const [categoryForm, setCategoryForm] = useState(EMPTY_CATEGORY_FORM);
+  const [categoryFormError, setCategoryFormError] = useState('');
+  const [categoryActionError, setCategoryActionError] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
+  const [categoryItemSearch, setCategoryItemSearch] = useState('');
+  const [confirmDeleteCategoryId, setConfirmDeleteCategoryId] = useState(null);
+
   const [staffDrawerOpen, setStaffDrawerOpen] = useState(false);
   const [staffForm, setStaffForm] = useState(EMPTY_STAFF_FORM);
   const [staffFormError, setStaffFormError] = useState('');
@@ -165,12 +190,44 @@ export function CafeAdminDashboardPage() {
   const [rowPaymentMethod, setRowPaymentMethod] = useState({});
 
   const cafe = state.cafes.find((c) => c.tenantId === tenantId);
+  const cafeCategories = useMemo(() => {
+    const raw = state.categoriesByCafe?.[tenantId];
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    return MENU_CATEGORIES.map((name, idx) => ({
+      id: `${tenantId}-cat-${idx + 1}`,
+      name,
+      tag: name === 'Cold Brews' ? 'Cold Menu' : 'Standard',
+      description: '',
+      active: true,
+    }));
+  }, [state.categoriesByCafe, tenantId]);
   const menu = state.menuByCafe[tenantId] || [];
   const tables = state.tablesByCafe[tenantId] || [];
   const staffList = state.staffByCafe[tenantId] || [];
   const orders = state.ordersByCafe[tenantId] || [];
   const bookings = state.bookingsByCafe[tenantId] || [];
   const payments = state.paymentsByCafe[tenantId] || [];
+
+  useEffect(() => {
+    if (
+      menuCategoryFilter !== 'All' &&
+      !cafeCategories.some((c) => c.name === menuCategoryFilter)
+    ) {
+      setMenuCategoryFilter('All');
+    }
+  }, [cafeCategories, menuCategoryFilter]);
+
+  const filteredCategories = useMemo(() => {
+    const q = categorySearch.trim().toLowerCase();
+    return cafeCategories.filter((cat) => {
+      if (!q) return true;
+      return (
+        String(cat.name || '').toLowerCase().includes(q) ||
+        String(cat.tag || '').toLowerCase().includes(q) ||
+        String(cat.description || '').toLowerCase().includes(q)
+      );
+    });
+  }, [cafeCategories, categorySearch]);
 
   const isAuthorized =
     session &&
@@ -303,6 +360,7 @@ export function CafeAdminDashboardPage() {
     setMenuFormError('');
     setMenuForm({
       ...EMPTY_MENU_FORM,
+      category: cafeCategories[0]?.name || 'Hot Coffee',
       itemCode: `${tenantId.slice(0, 2).toUpperCase()}-${menu.length + 101}`,
     });
     setMenuDrawerOpen(true);
@@ -312,6 +370,84 @@ export function CafeAdminDashboardPage() {
     setMenuFormError('');
     setMenuForm({ ...item });
     setMenuDrawerOpen(true);
+  };
+
+  const openAddCategory = () => {
+    setCategoryFormError('');
+    setCategoryActionError('');
+    setCategoryItemSearch('');
+    setCategoryForm({
+      ...EMPTY_CATEGORY_FORM,
+      mappedItemIds: [],
+    });
+    setCategoryDrawerOpen(true);
+  };
+
+  const openEditCategory = (cat) => {
+    setCategoryFormError('');
+    setCategoryActionError('');
+    setCategoryItemSearch('');
+    setCategoryForm({
+      id: cat.id,
+      name: cat.name,
+      tag: cat.tag || 'Standard',
+      description: cat.description || '',
+      active: cat.active ?? true,
+      mappedItemIds: menu
+        .filter((m) => m.category === cat.name)
+        .map((m) => m.id),
+    });
+    setCategoryDrawerOpen(true);
+  };
+
+  const handleToggleCategoryDish = (itemId) => {
+    setCategoryForm((prev) => {
+      const exists = prev.mappedItemIds.includes(itemId);
+      return {
+        ...prev,
+        mappedItemIds: exists
+          ? prev.mappedItemIds.filter((id) => id !== itemId)
+          : [...prev.mappedItemIds, itemId],
+      };
+    });
+  };
+
+  const handleSaveCategory = (e) => {
+    e.preventDefault();
+    setCategoryFormError('');
+
+    const nameErr = validateTextField(categoryForm.name, 'Category Name', { min: 2, max: 40 });
+    if (nameErr) {
+      setCategoryFormError(nameErr);
+      return;
+    }
+
+    const descErr = validateTextField(categoryForm.description, 'Description', {
+      min: 2,
+      max: 160,
+      required: false,
+    });
+    if (descErr) {
+      setCategoryFormError(descErr);
+      return;
+    }
+
+    const result = upsertMenuCategory(tenantId, categoryForm);
+    if (!result.ok) {
+      setCategoryFormError(result.error);
+      return;
+    }
+    setCategoryDrawerOpen(false);
+  };
+
+  const handleDeleteCategory = (catId) => {
+    setCategoryActionError('');
+    const result = deleteMenuCategory(tenantId, catId);
+    if (!result.ok) {
+      setCategoryActionError(result.error);
+      return;
+    }
+    setConfirmDeleteCategoryId(null);
   };
 
   const handleSaveMenu = (e) => {
@@ -1623,6 +1759,7 @@ export function CafeAdminDashboardPage() {
                   <QuickOrderPanel
                     tables={tables}
                     menu={menu}
+                    categories={cafeCategories}
                     mode="counter"
                     operatorName={session.name}
                     onSubmitOrder={(orderPayload) => placeOrder({ ...orderPayload, tenantId })}
@@ -1742,7 +1879,7 @@ export function CafeAdminDashboardPage() {
                       Menu Management ({menu.length} Items)
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Add or update dishes, item codes, prices in ₹, and stock availability.
+                      Add or update dishes, assign them to categories, prices in ₹, and stock availability.
                     </p>
                   </div>
 
@@ -1763,12 +1900,20 @@ export function CafeAdminDashboardPage() {
                       className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700"
                     >
                       <option value="All">All Categories</option>
-                      {MENU_CATEGORIES.map((cat) => (
-                        <option key={cat} value={cat}>
-                          {cat}
+                      {cafeCategories.map((cat) => (
+                        <option key={cat.id} value={cat.name}>
+                          {cat.name}
                         </option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      onClick={openAddCategory}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100"
+                    >
+                      <Layers className="h-4 w-4" />
+                      + Add Category
+                    </button>
                     <button
                       type="button"
                       onClick={openAddMenu}
@@ -1778,6 +1923,57 @@ export function CafeAdminDashboardPage() {
                       Add Menu Item
                     </button>
                   </div>
+                </div>
+
+                {/* Live Category Pills mapped to Menu */}
+                <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-100 bg-[#FAF6F1] p-3">
+                  <button
+                    type="button"
+                    onClick={() => setMenuCategoryFilter('All')}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                      menuCategoryFilter === 'All'
+                        ? 'bg-[#3B2314] text-white'
+                        : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
+                    }`}
+                  >
+                    All ({menu.length})
+                  </button>
+                  {cafeCategories.map((cat) => {
+                    const count = menu.filter((m) => m.category === cat.name).length;
+                    const active = menuCategoryFilter === cat.name;
+                    return (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setMenuCategoryFilter(cat.name)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                          active
+                            ? 'bg-[#3B2314] text-white'
+                            : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
+                        }`}
+                      >
+                        <span>
+                          {cat.name} ({count})
+                        </span>
+                        {cat.tag && cat.tag !== 'Standard' && (
+                          <span
+                            className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                              active ? 'bg-amber-500 text-[#2C1A10]' : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {cat.tag}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('categories')}
+                    className="ml-auto text-xs font-semibold text-amber-900 hover:underline px-2"
+                  >
+                    Manage Categories →
+                  </button>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -1805,6 +2001,28 @@ export function CafeAdminDashboardPage() {
                           {item.category}
                         </p>
                         <p className="text-xs text-slate-600 line-clamp-2">{item.description}</p>
+                        <div className="pt-1">
+                          <label className="sr-only" htmlFor={`item-cat-${item.id}`}>
+                            Map category for {item.name}
+                          </label>
+                          <select
+                            id={`item-cat-${item.id}`}
+                            value={item.category}
+                            onChange={(e) =>
+                              upsertMenuItem(tenantId, { ...item, category: e.target.value })
+                            }
+                            className="w-full rounded-lg border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-medium text-[#3B2314] focus:border-amber-600 focus:outline-none"
+                          >
+                            {(cafeCategories.some((c) => c.name === item.category)
+                              ? cafeCategories
+                              : [{ id: item.category, name: item.category }, ...cafeCategories]
+                            ).map((cat) => (
+                              <option key={cat.id} value={cat.name}>
+                                Category: {cat.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-2 border-t border-amber-100">
@@ -1840,6 +2058,225 @@ export function CafeAdminDashboardPage() {
                       </div>
                     </div>
                   ))}
+                  {filteredMenu.length === 0 && (
+                    <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-[#FFFDF9] p-10 text-center space-y-2">
+                      <p className="text-sm font-semibold text-[#3B2314]">
+                        No menu items in this category yet.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={openAddMenu}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Add Dish to {menuCategoryFilter === 'All' ? 'Menu' : menuCategoryFilter}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'categories' && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#3B2314]">
+                        Menu Categories ({cafeCategories.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Create custom categories like Special Category or Cold Menu, update or remove categories, and map menu items directly.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input
+                          type="text"
+                          value={categorySearch}
+                          onChange={(e) => setCategorySearch(e.target.value)}
+                          placeholder="Search categories or tags..."
+                          className="rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('menu')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <UtensilsCrossed className="h-4 w-4" />
+                        Open Menu Items
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddCategory}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B]"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Add Category
+                      </button>
+                    </div>
+                  </div>
+
+                  {categoryActionError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800 flex items-center justify-between gap-3"
+                    >
+                      <span>{categoryActionError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setCategoryActionError('')}
+                        className="font-semibold underline shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {filteredCategories.map((cat) => {
+                      const mappedDishes = menu.filter((m) => m.category === cat.name);
+                      const isConfirmingDelete = confirmDeleteCategoryId === cat.id;
+
+                      return (
+                        <div
+                          key={cat.id}
+                          className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition ${
+                            cat.active !== false
+                              ? 'border-amber-200/80 bg-[#FFFDF9]'
+                              : 'border-slate-200 bg-slate-50 opacity-80'
+                          }`}
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-1">
+                                <h4 className="font-display text-base font-bold text-[#3B2314]">
+                                  {cat.name}
+                                </h4>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                      cat.tag === 'Special Category' || cat.tag === 'Chef Recommended'
+                                        ? 'border-amber-300 bg-amber-100 text-amber-950'
+                                        : cat.tag === 'Cold Menu'
+                                          ? 'border-sky-200 bg-sky-50 text-sky-900'
+                                          : 'border-slate-200 bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {cat.tag || 'Standard'}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                      cat.active !== false
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                        : 'border-slate-300 bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {cat.active !== false ? 'Visible on Menu' : 'Hidden'}
+                                  </span>
+                                </div>
+                              </div>
+                              <span className="shrink-0 rounded-xl bg-[#3B2314] px-2.5 py-1 text-xs font-bold text-white">
+                                {mappedDishes.length} {mappedDishes.length === 1 ? 'Item' : 'Items'}
+                              </span>
+                            </div>
+
+                            {cat.description && (
+                              <p className="text-xs text-slate-600">{cat.description}</p>
+                            )}
+
+                            <div className="space-y-1.5 pt-1">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                Mapped Menu Items
+                              </p>
+                              {mappedDishes.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {mappedDishes.slice(0, 5).map((dish) => (
+                                    <span
+                                      key={dish.id}
+                                      className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                                    >
+                                      {dish.name}
+                                    </span>
+                                  ))}
+                                  {mappedDishes.length > 5 && (
+                                    <span className="rounded-lg bg-amber-100 px-2 py-1 text-[11px] font-semibold text-amber-950">
+                                      +{mappedDishes.length - 5} more
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-slate-400">
+                                  No dishes mapped yet — click Edit &amp; Map Menu to assign dishes.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 border-t border-amber-100 pt-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditCategory(cat)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit &amp; Map Menu
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDeleteCategoryId(isConfirmingDelete ? null : cat.id)
+                                }
+                                className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            </div>
+
+                            {isConfirmingDelete && (
+                              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs space-y-2">
+                                <p className="font-semibold text-rose-800">
+                                  Delete &quot;{cat.name}&quot;?
+                                  {mappedDishes.length > 0
+                                    ? ` (${mappedDishes.length} dishes move to fallback category)`
+                                    : ''}
+                                </p>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteCategory(cat.id)}
+                                    className="rounded-lg bg-rose-700 px-3 py-1 font-semibold text-white hover:bg-rose-800"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteCategoryId(null)}
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredCategories.length === 0 && (
+                      <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-[#FFFDF9] p-10 text-center space-y-2">
+                        <p className="text-sm font-semibold text-[#3B2314]">
+                          No menu categories matched your search.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -2654,9 +3091,12 @@ export function CafeAdminDashboardPage() {
                 onChange={(e) => setMenuForm((p) => ({ ...p, category: e.target.value }))}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
               >
-                {MENU_CATEGORIES.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                {(cafeCategories.some((c) => c.name === menuForm.category)
+                  ? cafeCategories
+                  : [{ id: menuForm.category, name: menuForm.category }, ...cafeCategories]
+                ).map((cat) => (
+                  <option key={cat.id} value={cat.name}>
+                    {cat.name}
                   </option>
                 ))}
               </select>
@@ -3033,6 +3473,172 @@ export function CafeAdminDashboardPage() {
             <p className="text-[11px] text-slate-500">
               Links an active customer reservation directly to this dining table.
             </p>
+          </div>
+        </form>
+      </OffCanvasDrawer>
+
+      {/* Off-Canvas Drawer: Add / Edit Menu Category */}
+      <OffCanvasDrawer
+        open={categoryDrawerOpen}
+        onClose={() => setCategoryDrawerOpen(false)}
+        title={categoryForm.id ? `Edit Category: ${categoryForm.name}` : 'Create Menu Category'}
+        subtitle="Set up Special, Cold, Seasonal, or custom categories and map menu dishes"
+        headerTone="espresso"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setCategoryDrawerOpen(false)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="menu-category-form"
+              className="rounded-xl bg-[#3B2314] px-5 py-2 text-sm font-semibold text-white hover:bg-[#52301B]"
+            >
+              {categoryForm.id ? 'Save Category' : 'Create Category'}
+            </button>
+          </div>
+        }
+      >
+        <form id="menu-category-form" noValidate onSubmit={handleSaveCategory} className="space-y-4">
+          {categoryFormError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {categoryFormError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">
+                Category Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={categoryForm.name}
+                onChange={(e) => setCategoryForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="e.g., Special Category or Cold Menu"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">
+                Category Highlight / Type
+              </label>
+              <select
+                value={categoryForm.tag}
+                onChange={(e) => setCategoryForm((p) => ({ ...p, tag: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+              >
+                {CATEGORY_TAGS.map((tag) => (
+                  <option key={tag} value={tag}>
+                    {tag}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">
+              Description (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={categoryForm.description}
+              onChange={(e) => setCategoryForm((p) => ({ ...p, description: e.target.value }))}
+              placeholder="e.g., Chilled drinks, cold brews, and seasonal favorites"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={categoryForm.active}
+              onChange={(e) => setCategoryForm((p) => ({ ...p, active: e.target.checked }))}
+              className="accent-[#3B2314]"
+            />
+            Show this category on Cafe Menu &amp; Ordering screens
+          </label>
+
+          <div className="border-t border-slate-200 pt-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-700">
+                Map Menu Dishes to This Category ({categoryForm.mappedItemIds.length} selected)
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCategoryForm((p) => ({ ...p, mappedItemIds: menu.map((m) => m.id) }))
+                  }
+                  className="font-semibold text-amber-800 hover:underline"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCategoryForm((p) => ({ ...p, mappedItemIds: [] }))}
+                  className="font-semibold text-slate-500 hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={categoryItemSearch}
+                onChange={(e) => setCategoryItemSearch(e.target.value)}
+                placeholder="Search dishes to map..."
+                className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+              {menu
+                .filter((m) => {
+                  const q = categoryItemSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    m.name.toLowerCase().includes(q) ||
+                    String(m.category || '').toLowerCase().includes(q)
+                  );
+                })
+                .map((item) => {
+                  const checked = categoryForm.mappedItemIds.includes(item.id);
+                  return (
+                    <label
+                      key={item.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition ${
+                        checked
+                          ? 'border-[#3B2314] bg-amber-50'
+                          : 'border-slate-200 bg-white hover:border-amber-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleCategoryDish(item.id)}
+                          className="accent-[#3B2314] shrink-0"
+                        />
+                        <span className="font-semibold text-slate-900 truncate">{item.name}</span>
+                      </span>
+                      <span className="shrink-0 text-[11px] text-slate-500">
+                        {item.category} · {formatRupees(item.price)}
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
           </div>
         </form>
       </OffCanvasDrawer>

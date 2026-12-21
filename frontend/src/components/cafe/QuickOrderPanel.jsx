@@ -8,6 +8,7 @@ import { VegNonVegIndicator } from '../common/PlainBadges.jsx';
 export function QuickOrderPanel({
   tables = [],
   menu = [],
+  categories = [],
   mode = 'counter', // 'counter' | 'waiter'
   defaultTableNumber = 1,
   selectedTable: controlledTable,
@@ -73,10 +74,30 @@ export function QuickOrderPanel({
     return tables;
   }, [tables, mode, strictAssignedOnly, onlyMyTables, normalizedAssigned]);
 
+  const activeCategoryNames = useMemo(() => {
+    if (Array.isArray(categories) && categories.length > 0) {
+      return categories.filter((c) => c.active !== false).map((c) => c.name);
+    }
+    const fromMenu = [...new Set(menu.map((m) => m.category).filter(Boolean))];
+    return fromMenu.length > 0 ? fromMenu : MENU_CATEGORIES;
+  }, [categories, menu]);
+
+  useEffect(() => {
+    if (categoryFilter !== 'All' && !activeCategoryNames.includes(categoryFilter)) {
+      setCategoryFilter('All');
+    }
+  }, [activeCategoryNames, categoryFilter]);
+
+  const hiddenCategoryNames = useMemo(() => {
+    if (!Array.isArray(categories) || categories.length === 0) return new Set();
+    return new Set(categories.filter((c) => c.active === false).map((c) => c.name));
+  }, [categories]);
+
   const availableMenu = useMemo(
     () =>
       menu.filter((item) => {
         if (!item.available) return false;
+        if (hiddenCategoryNames.has(item.category)) return false;
         if (categoryFilter !== 'All' && item.category !== categoryFilter) return false;
         if (search.trim()) {
           const q = search.trim().toLowerCase();
@@ -87,7 +108,7 @@ export function QuickOrderPanel({
         }
         return true;
       }),
-    [menu, categoryFilter, search]
+    [menu, hiddenCategoryNames, categoryFilter, search]
   );
 
   const addItem = (item) => {
@@ -294,7 +315,7 @@ export function QuickOrderPanel({
               className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 focus:border-amber-600 focus:outline-none"
             >
               <option value="All">All Categories</option>
-              {MENU_CATEGORIES.map((cat) => (
+              {activeCategoryNames.map((cat) => (
                 <option key={cat} value={cat}>
                   {cat}
                 </option>

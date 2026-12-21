@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import {
   createInitialPlatformState,
+  createStarterCategoriesForCafe,
   createStarterMenuForNewCafe,
   createStarterTablesForNewCafe,
 } from '../data/demoData.js';
@@ -41,6 +42,7 @@ function getStaffForCafe(staffByCafe, cafe) {
 function reconcilePlatformState(parsed) {
   const defaults = createInitialPlatformState();
   const nextStaffByCafe = { ...(parsed.staffByCafe || {}) };
+  const nextCategoriesByCafe = { ...(parsed.categoriesByCafe || {}) };
 
   for (const cafe of parsed.cafes) {
     const key = cafe.tenantId || cafe.id;
@@ -62,11 +64,41 @@ function reconcilePlatformState(parsed) {
     } else {
       nextStaffByCafe[key] = [];
     }
+
+    const existingCats = nextCategoriesByCafe[key];
+    const baseCats =
+      Array.isArray(existingCats) && existingCats.length > 0
+        ? existingCats.map((c, idx) => ({
+            id: c.id || `${key}-cat-${idx + 1}`,
+            name: String(c.name || '').trim(),
+            tag: String(c.tag || 'Standard').trim() || 'Standard',
+            description: String(c.description || '').trim(),
+            active: c.active ?? true,
+          })).filter((c) => c.name)
+        : createStarterCategoriesForCafe(key);
+
+    const knownNames = new Set(baseCats.map((c) => c.name.toLowerCase()));
+    const menuItems = (parsed.menuByCafe && parsed.menuByCafe[key]) || [];
+    for (const item of menuItems) {
+      const catName = String(item.category || '').trim();
+      if (catName && !knownNames.has(catName.toLowerCase())) {
+        knownNames.add(catName.toLowerCase());
+        baseCats.push({
+          id: `${key}-cat-${baseCats.length + 1}`,
+          name: catName,
+          tag: 'Standard',
+          description: '',
+          active: true,
+        });
+      }
+    }
+    nextCategoriesByCafe[key] = baseCats;
   }
 
   return {
     ...parsed,
     staffByCafe: nextStaffByCafe,
+    categoriesByCafe: nextCategoriesByCafe,
   };
 }
 
@@ -470,6 +502,7 @@ export function CafePlatformProvider({ children }) {
         createdAt: new Date().toISOString(),
       };
 
+      const starterCategories = createStarterCategoriesForCafe(baseSlug);
       const starterMenu = createStarterMenuForNewCafe(baseSlug, cleanName);
       const starterTables = createStarterTablesForNewCafe(
         baseSlug,
@@ -483,6 +516,7 @@ export function CafePlatformProvider({ children }) {
       commitState((prev) => ({
         ...prev,
         cafes: [newCafe, ...prev.cafes],
+        categoriesByCafe: { ...prev.categoriesByCafe, [baseSlug]: starterCategories },
         menuByCafe: { ...prev.menuByCafe, [baseSlug]: starterMenu },
         tablesByCafe: { ...prev.tablesByCafe, [baseSlug]: starterTables },
         staffByCafe: { ...prev.staffByCafe, [baseSlug]: starterStaff },
@@ -588,6 +622,133 @@ export function CafePlatformProvider({ children }) {
       }));
     },
     [commitState]
+  );
+
+  const upsertMenuCategory = useCallback(
+    (tenantId, categoryData) => {
+      const cleanName = String(categoryData.name || '').trim();
+      if (!cleanName) {
+        return { ok: false, error: 'Category name is required.' };
+      }
+
+      const matchedCafe = findMatchingCafe(state.cafes, tenantId);
+      const targetKey = matchedCafe?.tenantId || tenantId;
+      const latest = state.categoriesByCafe?.[targetKey] ? state : readStoredState();
+      const existingList = latest.categoriesByCafe?.[targetKey] || [];
+      const duplicate = existingList.some(
+        (c) =>
+          c.id !== categoryData.id &&
+          String(c.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+      );
+      if (duplicate) {
+        return { ok: false, error: `Category "${cleanName}" already exists in this cafe.` };
+      }
+
+      let savedCategory = null;
+      commitState((prev) => {
+        const list = prev.categoriesByCafe?.[targetKey] || [];
+        const existing = categoryData.id ? list.find((c) => c.id === categoryData.id) : null;
+        const oldName = existing ? String(existing.name || '').trim() : null;
+
+        savedCategory = existing
+          ? {
+              ...existing,
+              name: cleanName,
+              tag: String(categoryData.tag || 'Standard').trim() || 'Standard',
+              description: String(categoryData.description || '').trim(),
+              active: categoryData.active ?? true,
+            }
+          : {
+              id: `${targetKey}-cat-${Date.now()}`,
+              name: cleanName,
+              tag: String(categoryData.tag || 'Standard').trim() || 'Standard',
+              description: String(categoryData.description || '').trim(),
+              active: categoryData.active ?? true,
+            };
+
+        const nextCategories = existing
+          ? list.map((c) => (c.id === existing.id ? savedCategory : c))
+          : [...list, savedCategory];
+
+        let nextMenu = prev.menuByCafe?.[targetKey] || [];
+        if (oldName && oldName !== cleanName) {
+          nextMenu = nextMenu.map((item) =>
+            item.category === oldName ? { ...item, category: cleanName } : item
+          );
+        }
+
+        if (Array.isArray(categoryData.mappedItemIds)) {
+          const mappedSet = new Set(categoryData.mappedItemIds);
+          const fallbackCategory =
+            nextCategories.find((c) => c.id !== savedCategory.id)?.name || cleanName;
+          nextMenu = nextMenu.map((item) => {
+            if (mappedSet.has(item.id)) {
+              return { ...item, category: cleanName };
+            }
+            if (existing && item.category === cleanName && fallbackCategory !== cleanName) {
+              return { ...item, category: fallbackCategory };
+            }
+            return item;
+          });
+        }
+
+        return {
+          ...prev,
+          categoriesByCafe: {
+            ...prev.categoriesByCafe,
+            [targetKey]: nextCategories,
+          },
+          menuByCafe: {
+            ...prev.menuByCafe,
+            [targetKey]: nextMenu,
+          },
+        };
+      });
+
+      return { ok: true, category: savedCategory };
+    },
+    [state, commitState]
+  );
+
+  const deleteMenuCategory = useCallback(
+    (tenantId, categoryId) => {
+      const matchedCafe = findMatchingCafe(state.cafes, tenantId);
+      const targetKey = matchedCafe?.tenantId || tenantId;
+      const latest = state.categoriesByCafe?.[targetKey] ? state : readStoredState();
+      const currentList = latest.categoriesByCafe?.[targetKey] || [];
+      const target = currentList.find((c) => c.id === categoryId);
+      if (!target) {
+        return { ok: false, error: 'Category not found.' };
+      }
+      if (currentList.length <= 1) {
+        return { ok: false, error: 'At least one menu category must remain.' };
+      }
+
+      const fallbackCategory = currentList.find((c) => c.id !== categoryId)?.name || '';
+      commitState((prev) => {
+        const list = prev.categoriesByCafe?.[targetKey] || [];
+        const remaining = list.filter((c) => c.id !== categoryId);
+        const fallback = remaining[0]?.name || fallbackCategory;
+        const nextMenu = (prev.menuByCafe?.[targetKey] || []).map((item) =>
+          item.category === target.name ? { ...item, category: fallback } : item
+        );
+
+        return {
+          ...prev,
+          categoriesByCafe: {
+            ...prev.categoriesByCafe,
+            [targetKey]: remaining,
+          },
+          menuByCafe: {
+            ...prev.menuByCafe,
+            [targetKey]: nextMenu,
+          },
+        };
+      });
+
+      return { ok: true };
+    },
+    [state, commitState]
   );
 
   const upsertStaff = useCallback(
@@ -1329,6 +1490,8 @@ export function CafePlatformProvider({ children }) {
       upsertMenuItem,
       deleteMenuItem,
       toggleMenuItemAvailability,
+      upsertMenuCategory,
+      deleteMenuCategory,
       upsertStaff,
       deleteStaff,
       upsertTable,
@@ -1359,6 +1522,8 @@ export function CafePlatformProvider({ children }) {
       upsertMenuItem,
       deleteMenuItem,
       toggleMenuItemAvailability,
+      upsertMenuCategory,
+      deleteMenuCategory,
       upsertStaff,
       deleteStaff,
       upsertTable,

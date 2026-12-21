@@ -57,6 +57,28 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
   const menu = state.menuByCafe[tenantId] || [];
   const orders = state.ordersByCafe[tenantId] || [];
   const tables = state.tablesByCafe[tenantId] || [];
+  const rawCategories = state.categoriesByCafe?.[tenantId];
+
+  const activeCategories = useMemo(() => {
+    if (Array.isArray(rawCategories) && rawCategories.length > 0) {
+      return rawCategories.filter((c) => c.active !== false);
+    }
+    return MENU_CATEGORIES.map((name) => ({ id: name, name, tag: 'Standard', active: true }));
+  }, [rawCategories]);
+
+  const hiddenCategoryNames = useMemo(() => {
+    if (!Array.isArray(rawCategories)) return new Set();
+    return new Set(rawCategories.filter((c) => c.active === false).map((c) => c.name));
+  }, [rawCategories]);
+
+  useEffect(() => {
+    if (
+      categoryFilter !== 'All' &&
+      !activeCategories.some((c) => c.name === categoryFilter)
+    ) {
+      setCategoryFilter('All');
+    }
+  }, [activeCategories, categoryFilter]);
 
   const tableInfo = tables.find((t) => t.number === lockedTableNumber);
 
@@ -70,6 +92,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
     const q = search.trim().toLowerCase();
     return menu.filter((item) => {
       if (!item.available) return false;
+      if (hiddenCategoryNames.has(item.category)) return false;
       if (categoryFilter !== 'All' && item.category !== categoryFilter) return false;
       if (vegOnly && !item.isVeg) return false;
       if (!q) return true;
@@ -79,7 +102,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
         (item.itemCode || '').toLowerCase().includes(q)
       );
     });
-  }, [menu, categoryFilter, vegOnly, search]);
+  }, [menu, hiddenCategoryNames, categoryFilter, vegOnly, search]);
 
   if (!cafe) {
     return (
@@ -317,7 +340,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
           </div>
 
           <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar pb-1">
-            {['All', ...MENU_CATEGORIES].map((cat) => (
+            {['All', ...activeCategories.map((c) => c.name)].map((cat) => (
               <button
                 key={cat}
                 type="button"

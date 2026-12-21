@@ -42,6 +42,7 @@ export function StaffDashboardPage() {
   const resolvedKey = cafe?.tenantId || tenantId;
   const tables = state.tablesByCafe[resolvedKey] || [];
   const menu = state.menuByCafe[resolvedKey] || [];
+  const cafeCategories = state.categoriesByCafe?.[resolvedKey] || [];
   const staffList = state.staffByCafe[resolvedKey] || [];
   const orders = state.ordersByCafe[resolvedKey] || [];
   const bookings = state.bookingsByCafe[resolvedKey] || [];
@@ -381,6 +382,7 @@ export function StaffDashboardPage() {
             <QuickOrderPanel
               tables={visibleTables}
               menu={menu}
+              categories={cafeCategories}
               mode="waiter"
               strictAssignedOnly={isStaffRestricted}
               selectedTable={selectedTableNumber}

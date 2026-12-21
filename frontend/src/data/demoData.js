@@ -6,6 +6,32 @@ export const MENU_CATEGORIES = [
   'Desserts',
 ];
 
+export const CATEGORY_TAGS = [
+  'Standard',
+  'Special Category',
+  'Cold Menu',
+  'Seasonal',
+  'Chef Recommended',
+];
+
+export function createStarterCategoriesForCafe(cafeId) {
+  const descriptions = {
+    'Hot Coffee': 'Single-estate espresso & hot pours',
+    'Cold Brews': 'Slow-steeped cold coffee, tonics & iced pours',
+    'Artisanal Chai': 'Slow-simmered Indian spiced chai infusions',
+    'Sandwiches & Snacks': 'Fresh bakes, melts & cafe plates',
+    Desserts: 'Handcrafted cakes, tarts & sweet finishes',
+  };
+
+  return MENU_CATEGORIES.map((name, idx) => ({
+    id: `${cafeId}-cat-${idx + 1}`,
+    name,
+    tag: name === 'Cold Brews' ? 'Cold Menu' : 'Standard',
+    description: descriptions[name] || '',
+    active: true,
+  }));
+}
+
 export const PAYMENT_METHODS = ['UPI', 'Cash', 'Card'];
 export const SUBSCRIPTION_PLANS = ['Basic', 'Pro', 'Enterprise'];
 export const CAFE_STATUSES = ['Active', 'Trial', 'Suspended'];
@@ -680,6 +706,7 @@ export function createInitialPlatformState() {
   ];
 
   const cafes = [];
+  const categoriesByCafe = {};
   const menuByCafe = {};
   const tablesByCafe = {};
   const staffByCafe = {};
@@ -695,6 +722,7 @@ export function createInitialPlatformState() {
       .toUpperCase()
       .slice(0, 2);
 
+    const categories = createStarterCategoriesForCafe(bp.id);
     const menu = buildMenuForCafe(codePrefix, bp.menuOffset, bp.signature);
     const staffIds = bp.staff.map((s) => s.id);
     const tables = buildTables(bp.id, staffIds, bp.occupiedTables, bp.reservedTables);
@@ -723,6 +751,7 @@ export function createInitialPlatformState() {
       createdAt: '2026-10-01T09:00:00.000Z',
     });
 
+    categoriesByCafe[bp.id] = categories;
     menuByCafe[bp.id] = menu;
     tablesByCafe[bp.id] = tables;
     staffByCafe[bp.id] = bp.staff;
@@ -740,6 +769,7 @@ export function createInitialPlatformState() {
       role: 'SUPER_ADMIN',
     },
     cafes,
+    categoriesByCafe,
     menuByCafe,
     tablesByCafe,
     staffByCafe,
