@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
+  Armchair,
   ArrowLeft,
   CalendarDays,
   Check,
@@ -30,8 +31,10 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_TAGS,
+  DEFAULT_SEATING_ZONES,
   MENU_CATEGORIES,
   PAYMENT_METHODS,
+  SEATING_TYPES,
 } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { formatDateTime, formatRupees, formatShortTime } from '../lib/currency.js';
@@ -52,6 +55,7 @@ import { QuickOrderPanel } from '../components/cafe/QuickOrderPanel.jsx';
 const TABS = [
   { id: 'overview', label: 'Overview & Tables', icon: LayoutDashboard },
   { id: 'tables', label: 'Table Management', icon: LayoutGrid },
+  { id: 'seating', label: 'Seating Arrangements', icon: Armchair },
   { id: 'orders', label: 'Orders & Billing Counter', icon: ShoppingBag },
   { id: 'bookings', label: 'Table Bookings', icon: CalendarDays },
   { id: 'menu', label: 'Menu Management', icon: UtensilsCrossed },
@@ -84,8 +88,6 @@ const EMPTY_STAFF_FORM = {
   active: true,
 };
 
-const TABLE_ZONES = ['Window', 'Main Hall', 'Garden Patio', 'Lounge', 'Rooftop', 'Private Booth'];
-
 const EMPTY_TABLE_FORM = {
   id: null,
   number: 1,
@@ -96,6 +98,15 @@ const EMPTY_TABLE_FORM = {
   assignedStaffId: '',
   linkedBookingId: '',
   previousLinkedBookingId: '',
+};
+
+const EMPTY_SEATING_FORM = {
+  id: null,
+  name: '',
+  seatingType: 'Indoor',
+  description: '',
+  active: true,
+  mappedTableIds: [],
 };
 
 const EMPTY_CATEGORY_FORM = {
@@ -120,6 +131,8 @@ export function CafeAdminDashboardPage() {
     toggleMenuItemAvailability,
     upsertMenuCategory,
     deleteMenuCategory,
+    upsertSeatingArrangement,
+    deleteSeatingArrangement,
     upsertStaff,
     deleteStaff,
     upsertTable,
@@ -181,6 +194,14 @@ export function CafeAdminDashboardPage() {
   const [confirmDeleteTableId, setConfirmDeleteTableId] = useState(null);
   const [tableSearch, setTableSearch] = useState('');
   const [tableStatusFilter, setTableStatusFilter] = useState('All');
+  const [tableZoneFilter, setTableZoneFilter] = useState('All');
+  const [seatingDrawerOpen, setSeatingDrawerOpen] = useState(false);
+  const [seatingForm, setSeatingForm] = useState(EMPTY_SEATING_FORM);
+  const [seatingFormError, setSeatingFormError] = useState('');
+  const [seatingActionError, setSeatingActionError] = useState('');
+  const [seatingSearch, setSeatingSearch] = useState('');
+  const [seatingTableSearch, setSeatingTableSearch] = useState('');
+  const [confirmDeleteSeatingId, setConfirmDeleteSeatingId] = useState(null);
   const [bookingFormError, setBookingFormError] = useState('');
 
   const [receiptPayment, setReceiptPayment] = useState(null);
@@ -201,6 +222,17 @@ export function CafeAdminDashboardPage() {
       active: true,
     }));
   }, [state.categoriesByCafe, tenantId]);
+  const cafeSeatingZones = useMemo(() => {
+    const raw = state.seatingZonesByCafe?.[tenantId];
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    return DEFAULT_SEATING_ZONES.map((name, idx) => ({
+      id: `${tenantId}-zone-${idx + 1}`,
+      name,
+      seatingType: name === 'Window' ? 'Window' : name === 'Garden Patio' ? 'Outdoor' : 'Indoor',
+      description: '',
+      active: true,
+    }));
+  }, [state.seatingZonesByCafe, tenantId]);
   const menu = state.menuByCafe[tenantId] || [];
   const tables = state.tablesByCafe[tenantId] || [];
   const staffList = state.staffByCafe[tenantId] || [];
@@ -216,6 +248,27 @@ export function CafeAdminDashboardPage() {
       setMenuCategoryFilter('All');
     }
   }, [cafeCategories, menuCategoryFilter]);
+
+  useEffect(() => {
+    if (
+      tableZoneFilter !== 'All' &&
+      !cafeSeatingZones.some((z) => z.name === tableZoneFilter)
+    ) {
+      setTableZoneFilter('All');
+    }
+  }, [cafeSeatingZones, tableZoneFilter]);
+
+  const filteredSeatingZones = useMemo(() => {
+    const q = seatingSearch.trim().toLowerCase();
+    return cafeSeatingZones.filter((zone) => {
+      if (!q) return true;
+      return (
+        String(zone.name || '').toLowerCase().includes(q) ||
+        String(zone.seatingType || '').toLowerCase().includes(q) ||
+        String(zone.description || '').toLowerCase().includes(q)
+      );
+    });
+  }, [cafeSeatingZones, seatingSearch]);
 
   const filteredCategories = useMemo(() => {
     const q = categorySearch.trim().toLowerCase();
@@ -260,6 +313,7 @@ export function CafeAdminDashboardPage() {
     const q = tableSearch.trim().toLowerCase();
     return tables.filter((t) => {
       if (tableStatusFilter !== 'All' && t.status !== tableStatusFilter) return false;
+      if (tableZoneFilter !== 'All' && t.zone !== tableZoneFilter) return false;
       if (!q) return true;
       const waiterNames = staffList
         .filter(
@@ -276,7 +330,7 @@ export function CafeAdminDashboardPage() {
         waiterNames.includes(q)
       );
     });
-  }, [tables, staffList, tableSearch, tableStatusFilter]);
+  }, [tables, staffList, tableSearch, tableStatusFilter, tableZoneFilter]);
 
   if (!isAuthorized) {
     if (session?.role === 'CAFE_STAFF' && session.tenantId === tenantId) {
@@ -529,11 +583,90 @@ export function CafeAdminDashboardPage() {
       ...EMPTY_TABLE_FORM,
       number: nextNum,
       label: `Table ${nextNum}`,
+      zone: cafeSeatingZones[0]?.name || 'Main Hall',
       assignedStaffId: staffList[0]?.id || '',
       linkedBookingId: '',
       previousLinkedBookingId: '',
     });
     setTableDrawerOpen(true);
+  };
+
+  const openAddSeating = () => {
+    setSeatingFormError('');
+    setSeatingActionError('');
+    setSeatingTableSearch('');
+    setSeatingForm({
+      ...EMPTY_SEATING_FORM,
+      mappedTableIds: [],
+    });
+    setSeatingDrawerOpen(true);
+  };
+
+  const openEditSeating = (zoneObj) => {
+    setSeatingFormError('');
+    setSeatingActionError('');
+    setSeatingTableSearch('');
+    setSeatingForm({
+      id: zoneObj.id,
+      name: zoneObj.name,
+      seatingType: zoneObj.seatingType || 'Indoor',
+      description: zoneObj.description || '',
+      active: zoneObj.active ?? true,
+      mappedTableIds: tables
+        .filter((t) => t.zone === zoneObj.name)
+        .map((t) => t.id),
+    });
+    setSeatingDrawerOpen(true);
+  };
+
+  const handleToggleSeatingTable = (tableId) => {
+    setSeatingForm((prev) => {
+      const exists = prev.mappedTableIds.includes(tableId);
+      return {
+        ...prev,
+        mappedTableIds: exists
+          ? prev.mappedTableIds.filter((id) => id !== tableId)
+          : [...prev.mappedTableIds, tableId],
+      };
+    });
+  };
+
+  const handleSaveSeating = (e) => {
+    e.preventDefault();
+    setSeatingFormError('');
+
+    const nameErr = validateTextField(seatingForm.name, 'Seating Name', { min: 2, max: 40 });
+    if (nameErr) {
+      setSeatingFormError(nameErr);
+      return;
+    }
+
+    const descErr = validateTextField(seatingForm.description, 'Description', {
+      min: 2,
+      max: 160,
+      required: false,
+    });
+    if (descErr) {
+      setSeatingFormError(descErr);
+      return;
+    }
+
+    const result = upsertSeatingArrangement(tenantId, seatingForm);
+    if (!result.ok) {
+      setSeatingFormError(result.error);
+      return;
+    }
+    setSeatingDrawerOpen(false);
+  };
+
+  const handleDeleteSeating = (zoneId) => {
+    setSeatingActionError('');
+    const result = deleteSeatingArrangement(tenantId, zoneId);
+    if (!result.ok) {
+      setSeatingActionError(result.error);
+      return;
+    }
+    setConfirmDeleteSeatingId(null);
   };
 
   const openEditTable = (table) => {
@@ -1335,6 +1468,14 @@ export function CafeAdminDashboardPage() {
                       </div>
                       <button
                         type="button"
+                        onClick={openAddSeating}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-950 hover:bg-amber-100 transition"
+                      >
+                        <Armchair className="h-4 w-4" />
+                        + Add Seating
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => openBookTable()}
                         className="inline-flex items-center gap-1.5 rounded-xl border border-sky-300 bg-sky-50 px-3.5 py-2 text-xs font-semibold text-sky-900 hover:bg-sky-100 transition"
                       >
@@ -1350,6 +1491,57 @@ export function CafeAdminDashboardPage() {
                         Add New Table
                       </button>
                     </div>
+                  </div>
+
+                  {/* Live Seating Arrangement Filter Pills mapped to Table Management */}
+                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-100 bg-[#FAF6F1] p-3">
+                    <button
+                      type="button"
+                      onClick={() => setTableZoneFilter('All')}
+                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                        tableZoneFilter === 'All'
+                          ? 'bg-[#3B2314] text-white'
+                          : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
+                      }`}
+                    >
+                      All Seating ({tables.length})
+                    </button>
+                    {cafeSeatingZones.map((zoneObj) => {
+                      const count = tables.filter((t) => t.zone === zoneObj.name).length;
+                      const active = tableZoneFilter === zoneObj.name;
+                      return (
+                        <button
+                          key={zoneObj.id}
+                          type="button"
+                          onClick={() => setTableZoneFilter(zoneObj.name)}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                            active
+                              ? 'bg-[#3B2314] text-white'
+                              : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
+                          }`}
+                        >
+                          <span>
+                            {zoneObj.name} ({count})
+                          </span>
+                          {zoneObj.seatingType && (
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                                active ? 'bg-amber-500 text-[#2C1A10]' : 'bg-amber-100 text-amber-900'
+                              }`}
+                            >
+                              {zoneObj.seatingType}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('seating')}
+                      className="ml-auto text-xs font-semibold text-amber-900 hover:underline px-2"
+                    >
+                      Manage Seating →
+                    </button>
                   </div>
 
                   {tableActionError && (
@@ -1454,6 +1646,36 @@ export function CafeAdminDashboardPage() {
                                   </button>
                                 ))}
                               </div>
+                            </div>
+
+                            {/* Inline Seating Arrangement Mapping */}
+                            <div className="space-y-1">
+                              <label
+                                htmlFor={`table-seating-${table.id}`}
+                                className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500"
+                              >
+                                Seating Arrangement
+                              </label>
+                              <select
+                                id={`table-seating-${table.id}`}
+                                value={table.zone}
+                                onChange={(e) =>
+                                  upsertTable(tenantId, {
+                                    ...table,
+                                    zone: e.target.value,
+                                  })
+                                }
+                                className="w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-xs font-medium text-[#3B2314] focus:border-amber-600 focus:outline-none"
+                              >
+                                {(cafeSeatingZones.some((z) => z.name === table.zone)
+                                  ? cafeSeatingZones
+                                  : [{ id: table.zone, name: table.zone }, ...cafeSeatingZones]
+                                ).map((z) => (
+                                  <option key={z.id} value={z.name}>
+                                    {z.name}
+                                  </option>
+                                ))}
+                              </select>
                             </div>
 
                             {/* Inline Waiter Mapping */}
@@ -1570,6 +1792,213 @@ export function CafeAdminDashboardPage() {
                       })}
                     </div>
                   )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'seating' && (
+              <div className="space-y-6">
+                <div className="rounded-2xl border border-amber-200/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+                  <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#3B2314]">
+                        Seating Arrangements ({cafeSeatingZones.length})
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        Create custom seating sections (like VIP Lounge, Rooftop, Patio, AC Hall), update or delete them, and map dining tables directly.
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+                        <input
+                          type="text"
+                          value={seatingSearch}
+                          onChange={(e) => setSeatingSearch(e.target.value)}
+                          placeholder="Search seating zones or types..."
+                          className="rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('tables')}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        <LayoutGrid className="h-4 w-4" />
+                        Open Table Management
+                      </button>
+                      <button
+                        type="button"
+                        onClick={openAddSeating}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B]"
+                      >
+                        <Plus className="h-4 w-4" />
+                        Add Seating
+                      </button>
+                    </div>
+                  </div>
+
+                  {seatingActionError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-xs font-medium text-rose-800 flex items-center justify-between gap-3"
+                    >
+                      <span>{seatingActionError}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSeatingActionError('')}
+                        className="font-semibold underline shrink-0"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                    {filteredSeatingZones.map((zoneObj) => {
+                      const mappedTables = tables.filter((t) => t.zone === zoneObj.name);
+                      const totalSeats = mappedTables.reduce((sum, t) => sum + (Number(t.seats) || 0), 0);
+                      const isConfirmingDelete = confirmDeleteSeatingId === zoneObj.id;
+
+                      return (
+                        <div
+                          key={zoneObj.id}
+                          className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition ${
+                            zoneObj.active !== false
+                              ? 'border-amber-200/80 bg-[#FFFDF9]'
+                              : 'border-slate-200 bg-slate-50 opacity-80'
+                          }`}
+                        >
+                          <div className="space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="space-y-1">
+                                <h4 className="font-display text-base font-bold text-[#3B2314]">
+                                  {zoneObj.name}
+                                </h4>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                      zoneObj.seatingType === 'VIP / Private'
+                                        ? 'border-amber-300 bg-amber-100 text-amber-950'
+                                        : zoneObj.seatingType === 'Outdoor'
+                                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                          : zoneObj.seatingType === 'Window'
+                                            ? 'border-sky-200 bg-sky-50 text-sky-900'
+                                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {zoneObj.seatingType || 'Indoor'}
+                                  </span>
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                                      zoneObj.active !== false
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                        : 'border-slate-300 bg-slate-200 text-slate-700'
+                                    }`}
+                                  >
+                                    {zoneObj.active !== false ? 'Active Floor' : 'Hidden'}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0">
+                                <span className="inline-block rounded-xl bg-[#3B2314] px-2.5 py-1 text-xs font-bold text-white">
+                                  {mappedTables.length} {mappedTables.length === 1 ? 'Table' : 'Tables'}
+                                </span>
+                                <p className="mt-1 text-[11px] font-medium text-slate-500">
+                                  {totalSeats} Total Seats
+                                </p>
+                              </div>
+                            </div>
+
+                            {zoneObj.description && (
+                              <p className="text-xs text-slate-600">{zoneObj.description}</p>
+                            )}
+
+                            <div className="space-y-1.5 pt-1">
+                              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                                Mapped Dining Tables
+                              </p>
+                              {mappedTables.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {mappedTables.map((tbl) => (
+                                    <span
+                                      key={tbl.id}
+                                      className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-[11px] font-medium text-slate-700"
+                                    >
+                                      {tbl.label} ({tbl.seats} seats)
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-xs text-slate-400">
+                                  No tables mapped yet — click Edit &amp; Map Tables to assign tables.
+                                </p>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 border-t border-amber-100 pt-3">
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => openEditSeating(zoneObj)}
+                                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit &amp; Map Tables
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmDeleteSeatingId(isConfirmingDelete ? null : zoneObj.id)
+                                }
+                                className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Delete
+                              </button>
+                            </div>
+
+                            {isConfirmingDelete && (
+                              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs space-y-2">
+                                <p className="font-semibold text-rose-800">
+                                  Delete &quot;{zoneObj.name}&quot;?
+                                  {mappedTables.length > 0
+                                    ? ` (${mappedTables.length} tables move to fallback seating)`
+                                    : ''}
+                                </p>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteSeating(zoneObj.id)}
+                                    className="rounded-lg bg-rose-700 px-3 py-1 font-semibold text-white hover:bg-rose-800"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmDeleteSeatingId(null)}
+                                    className="rounded-lg border border-slate-300 bg-white px-3 py-1 font-semibold text-slate-700"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredSeatingZones.length === 0 && (
+                      <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-[#FFFDF9] p-10 text-center space-y-2">
+                        <p className="text-sm font-semibold text-[#3B2314]">
+                          No seating arrangements matched your search.
+                        </p>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -3381,18 +3810,20 @@ export function CafeAdminDashboardPage() {
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">Floor Zone *</label>
+              <label className="block text-xs font-semibold text-slate-700">
+                Seating Arrangement *
+              </label>
               <select
                 value={tableForm.zone}
                 onChange={(e) => setTableForm((p) => ({ ...p, zone: e.target.value }))}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
               >
-                {(TABLE_ZONES.includes(tableForm.zone)
-                  ? TABLE_ZONES
-                  : [tableForm.zone, ...TABLE_ZONES]
+                {(cafeSeatingZones.some((z) => z.name === tableForm.zone)
+                  ? cafeSeatingZones
+                  : [{ id: tableForm.zone, name: tableForm.zone }, ...cafeSeatingZones]
                 ).map((z) => (
-                  <option key={z} value={z}>
-                    {z}
+                  <option key={z.id} value={z.name}>
+                    {z.name}
                   </option>
                 ))}
               </select>
@@ -3634,6 +4065,180 @@ export function CafeAdminDashboardPage() {
                       </span>
                       <span className="shrink-0 text-[11px] text-slate-500">
                         {item.category} · {formatRupees(item.price)}
+                      </span>
+                    </label>
+                  );
+                })}
+            </div>
+          </div>
+        </form>
+      </OffCanvasDrawer>
+
+      {/* Off-Canvas Drawer: Add / Edit Seating Arrangement */}
+      <OffCanvasDrawer
+        open={seatingDrawerOpen}
+        onClose={() => setSeatingDrawerOpen(false)}
+        title={seatingForm.id ? `Edit Seating: ${seatingForm.name}` : 'Create Seating Arrangement'}
+        subtitle="Set up floor zones (VIP, Patio, Rooftop, Window) and map tables"
+        headerTone="espresso"
+        footer={
+          <div className="flex justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => setSeatingDrawerOpen(false)}
+              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="seating-arrangement-form"
+              className="rounded-xl bg-[#3B2314] px-5 py-2 text-sm font-semibold text-white hover:bg-[#52301B]"
+            >
+              {seatingForm.id ? 'Save Seating' : 'Create Seating'}
+            </button>
+          </div>
+        }
+      >
+        <form
+          id="seating-arrangement-form"
+          noValidate
+          onSubmit={handleSaveSeating}
+          className="space-y-4"
+        >
+          {seatingFormError && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+              {seatingFormError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">
+                Seating Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={seatingForm.name}
+                onChange={(e) => setSeatingForm((p) => ({ ...p, name: e.target.value }))}
+                placeholder="e.g., VIP Lounge or Rooftop Deck"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-700">
+                Seating Style / Type
+              </label>
+              <select
+                value={seatingForm.seatingType}
+                onChange={(e) => setSeatingForm((p) => ({ ...p, seatingType: e.target.value }))}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
+              >
+                {SEATING_TYPES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-semibold text-slate-700">
+              Description (Optional)
+            </label>
+            <textarea
+              rows={2}
+              value={seatingForm.description}
+              onChange={(e) => setSeatingForm((p) => ({ ...p, description: e.target.value }))}
+              placeholder="e.g., Quiet air-conditioned booths near barista bar"
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+            />
+          </div>
+
+          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={seatingForm.active}
+              onChange={(e) => setSeatingForm((p) => ({ ...p, active: e.target.checked }))}
+              className="accent-[#3B2314]"
+            />
+            Show as active floor seating section
+          </label>
+
+          <div className="border-t border-slate-200 pt-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-slate-700">
+                Map Tables to This Seating ({seatingForm.mappedTableIds.length} selected)
+              </p>
+              <div className="flex items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSeatingForm((p) => ({ ...p, mappedTableIds: tables.map((t) => t.id) }))
+                  }
+                  className="font-semibold text-amber-800 hover:underline"
+                >
+                  Select All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSeatingForm((p) => ({ ...p, mappedTableIds: [] }))}
+                  className="font-semibold text-slate-500 hover:underline"
+                >
+                  Clear
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                value={seatingTableSearch}
+                onChange={(e) => setSeatingTableSearch(e.target.value)}
+                placeholder="Search tables to map..."
+                className="w-full rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
+              />
+            </div>
+
+            <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+              {tables
+                .filter((t) => {
+                  const q = seatingTableSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    String(t.label || '').toLowerCase().includes(q) ||
+                    String(t.zone || '').toLowerCase().includes(q) ||
+                    String(t.number).includes(q)
+                  );
+                })
+                .map((tbl) => {
+                  const checked = seatingForm.mappedTableIds.includes(tbl.id);
+                  return (
+                    <label
+                      key={tbl.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition ${
+                        checked
+                          ? 'border-[#3B2314] bg-amber-50'
+                          : 'border-slate-200 bg-white hover:border-amber-300'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => handleToggleSeatingTable(tbl.id)}
+                          className="accent-[#3B2314] shrink-0"
+                        />
+                        <span className="font-semibold text-slate-900 truncate">
+                          {tbl.label} ({tbl.seats} Seats)
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-[11px] text-slate-500">
+                        {tbl.zone} · {tbl.status === 'Available' ? 'Open' : tbl.status}
                       </span>
                     </label>
                   );

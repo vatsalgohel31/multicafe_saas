@@ -14,6 +14,16 @@ export const CATEGORY_TAGS = [
   'Chef Recommended',
 ];
 
+export const DEFAULT_SEATING_ZONES = ['Window', 'Main Hall', 'Garden Patio', 'Lounge'];
+
+export const SEATING_TYPES = [
+  'Indoor',
+  'Outdoor',
+  'Window',
+  'VIP / Private',
+  'Bar / Counter',
+];
+
 export function createStarterCategoriesForCafe(cafeId) {
   const descriptions = {
     'Hot Coffee': 'Single-estate espresso & hot pours',
@@ -28,6 +38,23 @@ export function createStarterCategoriesForCafe(cafeId) {
     name,
     tag: name === 'Cold Brews' ? 'Cold Menu' : 'Standard',
     description: descriptions[name] || '',
+    active: true,
+  }));
+}
+
+export function createStarterSeatingZonesForCafe(cafeId) {
+  const meta = {
+    Window: { type: 'Window', description: 'Bright street-side window tables' },
+    'Main Hall': { type: 'Indoor', description: 'Central espresso bar dining floor' },
+    'Garden Patio': { type: 'Outdoor', description: 'Open-air courtyard and patio seating' },
+    Lounge: { type: 'VIP / Private', description: 'Cozy sofa booths and quiet lounge tables' },
+  };
+
+  return DEFAULT_SEATING_ZONES.map((name, idx) => ({
+    id: `${cafeId}-zone-${idx + 1}`,
+    name,
+    seatingType: meta[name]?.type || 'Indoor',
+    description: meta[name]?.description || '',
     active: true,
   }));
 }
@@ -707,6 +734,7 @@ export function createInitialPlatformState() {
 
   const cafes = [];
   const categoriesByCafe = {};
+  const seatingZonesByCafe = {};
   const menuByCafe = {};
   const tablesByCafe = {};
   const staffByCafe = {};
@@ -723,6 +751,7 @@ export function createInitialPlatformState() {
       .slice(0, 2);
 
     const categories = createStarterCategoriesForCafe(bp.id);
+    const seatingZones = createStarterSeatingZonesForCafe(bp.id);
     const menu = buildMenuForCafe(codePrefix, bp.menuOffset, bp.signature);
     const staffIds = bp.staff.map((s) => s.id);
     const tables = buildTables(bp.id, staffIds, bp.occupiedTables, bp.reservedTables);
@@ -752,6 +781,7 @@ export function createInitialPlatformState() {
     });
 
     categoriesByCafe[bp.id] = categories;
+    seatingZonesByCafe[bp.id] = seatingZones;
     menuByCafe[bp.id] = menu;
     tablesByCafe[bp.id] = tables;
     staffByCafe[bp.id] = bp.staff;
@@ -770,6 +800,7 @@ export function createInitialPlatformState() {
     },
     cafes,
     categoriesByCafe,
+    seatingZonesByCafe,
     menuByCafe,
     tablesByCafe,
     staffByCafe,
