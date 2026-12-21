@@ -172,7 +172,7 @@ export function SuperAdminDashboardPage() {
 
   const handleImpersonate = (tenantId) => {
     impersonateCafe(tenantId);
-    navigate(`/cafe/${tenantId}/dashboard`);
+    navigate(`/${tenantId}/admin`);
   };
 
   const handleLogout = () => {
@@ -238,14 +238,14 @@ export function SuperAdminDashboardPage() {
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <Link
-                to={`/cafe/${createdCafeNotice.tenantId}`}
+                to={`/${createdCafeNotice.tenantId}`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 transition"
               >
                 Open Cafe Website
                 <ExternalLink className="h-3.5 w-3.5" />
               </Link>
               <Link
-                to={`/cafe/${createdCafeNotice.tenantId}/dashboard`}
+                to={`/${createdCafeNotice.tenantId}/admin`}
                 onClick={exitImpersonation}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700 transition"
               >
@@ -390,14 +390,14 @@ export function SuperAdminDashboardPage() {
                     <td className="px-4 py-4">
                       <div className="flex flex-col gap-1.5">
                         <Link
-                          to={`/cafe/${cafe.tenantId}`}
+                          to={`/${cafe.tenantId}`}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:text-indigo-900 hover:underline"
                         >
                           Open Cafe Website
                           <ExternalLink className="h-3 w-3" />
                         </Link>
                         <Link
-                          to={`/cafe/${cafe.tenantId}/dashboard`}
+                          to={`/${cafe.tenantId}/admin`}
                           onClick={exitImpersonation}
                           className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-slate-950 hover:underline"
                         >

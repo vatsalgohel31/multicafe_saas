@@ -221,7 +221,7 @@ export function TableQrOrderPage({ defaultTableNumber = 1 }) {
 
           <div className="flex shrink-0 items-center gap-2">
             <Link
-              to={`/cafe/${tenantId}/book`}
+              to={`/${tenantId}/book`}
               className="hidden md:inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20 whitespace-nowrap"
             >
               <CalendarDays className="h-3.5 w-3.5 text-amber-300" />

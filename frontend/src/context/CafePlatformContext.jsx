@@ -313,7 +313,7 @@ export function CafePlatformProvider({ children }) {
           return {
             ok: true,
             session: nextSession,
-            redirectTo: `/cafe/${cafe.tenantId}/dashboard`,
+            redirectTo: `/${cafe.tenantId}/admin`,
           };
         }
       }
@@ -348,7 +348,7 @@ export function CafePlatformProvider({ children }) {
           return {
             ok: true,
             session: nextSession,
-            redirectTo: `/cafe/${cafe.tenantId}/staff`,
+            redirectTo: `/${cafe.tenantId}/staff`,
           };
         }
       }
@@ -421,7 +421,7 @@ export function CafePlatformProvider({ children }) {
         loggedInAt: new Date().toISOString(),
       };
       commitSession(nextSession);
-      return { ok: true, session: nextSession, redirectTo: `/cafe/${cafe.tenantId}/dashboard` };
+      return { ok: true, session: nextSession, redirectTo: `/${cafe.tenantId}/admin` };
     },
     [state.cafes, commitSession]
   );
@@ -466,7 +466,7 @@ export function CafePlatformProvider({ children }) {
         loggedInAt: new Date().toISOString(),
       };
       commitSession(nextSession);
-      return { ok: true, session: nextSession, redirectTo: `/cafe/${cafe.tenantId}/staff` };
+      return { ok: true, session: nextSession, redirectTo: `/${cafe.tenantId}/staff` };
     },
     [state.cafes, state.staffByCafe, commitSession]
   );
@@ -498,8 +498,24 @@ export function CafePlatformProvider({ children }) {
     (payload) => {
       const cleanName = String(payload.name || '').trim();
       const baseSlug = slugifyTenantId(payload.tenantId || cleanName);
+      const reservedSlugs = new Set([
+        'superadmin',
+        'super-admin',
+        'login',
+        'admin',
+        'cafe',
+        'assets',
+        'api',
+        'health',
+      ]);
       if (!cleanName || !baseSlug) {
         return { ok: false, error: 'Cafe Name and Tenant ID are required.' };
+      }
+      if (reservedSlugs.has(baseSlug)) {
+        return {
+          ok: false,
+          error: `"${baseSlug}" is a reserved route name. Please choose a different cafe name or Tenant ID.`,
+        };
       }
       if (state.cafes.some((c) => c.tenantId === baseSlug)) {
         return { ok: false, error: `Tenant ID "${baseSlug}" already exists. Choose another.` };

@@ -306,7 +306,7 @@ export function CafeWebsitePage() {
 
           <div className="flex shrink-0 items-center gap-2">
             <Link
-              to={`/cafe/${tenantId}/book`}
+              to={`/${tenantId}/book`}
               className="hidden sm:inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] px-3.5 py-2 text-xs font-semibold text-zinc-100 hover:border-amber-500/60 hover:text-amber-400 transition whitespace-nowrap"
             >
               <CalendarDays className="h-3.5 w-3.5 text-amber-400" />
@@ -393,7 +393,7 @@ export function CafeWebsitePage() {
 
                   <div className="flex flex-col sm:flex-row gap-2.5 flex-1">
                     <Link
-                      to={`/cafe/${tenantId}/table/${selectedTable}`}
+                      to={`/${tenantId}/table/${selectedTable}`}
                       className="w-full sm:w-auto flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-5 py-2.5 text-xs sm:text-sm font-bold text-[#0E0E10] hover:from-amber-400 hover:to-amber-500 transition shadow-lg whitespace-nowrap"
                     >
                       <QrCode className="h-4 w-4 shrink-0" />
@@ -401,7 +401,7 @@ export function CafeWebsitePage() {
                     </Link>
 
                     <Link
-                      to={`/cafe/${tenantId}/book`}
+                      to={`/${tenantId}/book`}
                       className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:border-amber-500/50 hover:text-amber-400 transition whitespace-nowrap"
                     >
                       <CalendarDays className="h-4 w-4 text-amber-400 shrink-0" />
@@ -502,7 +502,7 @@ export function CafeWebsitePage() {
                 <p className="text-xs text-zinc-300">
                   Sent directly to our kitchen screen. Track your live order on{' '}
                   <Link
-                    to={`/cafe/${tenantId}/table/${selectedTable}`}
+                    to={`/${tenantId}/table/${selectedTable}`}
                     className="underline font-semibold text-amber-400"
                   >
                     Table {selectedTable} Status Page
@@ -597,14 +597,14 @@ export function CafeWebsitePage() {
 
             <div className="flex flex-wrap gap-2.5">
               <Link
-                to={`/cafe/${tenantId}/table/${selectedTable}`}
+                to={`/${tenantId}/table/${selectedTable}`}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2 text-xs font-semibold text-amber-300 hover:bg-amber-500/20 transition"
               >
                 <QrCode className="h-4 w-4" />
                 Open Table {selectedTable} Order Page
               </Link>
               <Link
-                to={`/cafe/${tenantId}/book`}
+                to={`/${tenantId}/book`}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-4 py-2 text-xs font-semibold text-white hover:border-amber-500/40 transition"
               >
                 <CalendarDays className="h-4 w-4 text-amber-400" />
@@ -748,14 +748,14 @@ export function CafeWebsitePage() {
             </div>
             <div className="flex flex-col sm:flex-row flex-wrap gap-2.5">
               <Link
-                to={`/cafe/${tenantId}/table/${selectedTable}`}
+                to={`/${tenantId}/table/${selectedTable}`}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-amber-500 px-5 py-2.5 text-xs font-bold text-[#0E0E10] hover:bg-amber-400"
               >
                 <QrCode className="h-4 w-4" />
                 Order from Table {selectedTable}
               </Link>
               <Link
-                to={`/cafe/${tenantId}/book`}
+                to={`/${tenantId}/book`}
                 className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/[0.04] px-5 py-2.5 text-xs font-semibold text-white hover:border-amber-500/50"
               >
                 <CalendarDays className="h-4 w-4 text-amber-400" />

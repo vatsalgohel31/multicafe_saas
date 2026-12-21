@@ -110,7 +110,7 @@ export function TableBookingPage() {
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
           <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
             <Link
-              to={`/cafe/${tenantId}`}
+              to={`/${tenantId}`}
               aria-label="Back to cafe website"
               className="shrink-0 rounded-xl border border-white/15 bg-white/10 p-2 text-amber-200 hover:bg-white/20"
             >
@@ -125,7 +125,7 @@ export function TableBookingPage() {
           </div>
 
           <Link
-            to={`/cafe/${tenantId}/table/${tables[0]?.number || 1}`}
+            to={`/${tenantId}/table/${tables[0]?.number || 1}`}
             className="shrink-0 whitespace-nowrap min-h-[40px] inline-flex items-center rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-[#1B110B] hover:bg-amber-400"
           >
             View Menu
@@ -192,7 +192,7 @@ export function TableBookingPage() {
                 Make Another Booking
               </button>
               <Link
-                to={`/cafe/${tenantId}`}
+                to={`/${tenantId}`}
                 className="rounded-xl bg-[#3B2314] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#52301B]"
               >
                 Back to {cafe.name} Website

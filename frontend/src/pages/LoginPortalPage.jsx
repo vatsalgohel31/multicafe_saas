@@ -40,9 +40,9 @@ export function LoginPortalPage() {
     session && (session.role === 'CAFE_ADMIN' || session.role === 'CAFE_STAFF');
   const sessionDashboardLink =
     session?.role === 'CAFE_ADMIN'
-      ? `/cafe/${session.tenantId}/dashboard`
+      ? `/${session.tenantId}/admin`
       : session?.role === 'CAFE_STAFF'
-        ? `/cafe/${session.tenantId}/staff`
+        ? `/${session.tenantId}/staff`
         : '/';
 
   return (

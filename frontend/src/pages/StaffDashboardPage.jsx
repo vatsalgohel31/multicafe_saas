@@ -175,7 +175,7 @@ export function StaffDashboardPage() {
           <div className="flex flex-wrap items-center gap-2.5">
             {session.role === 'CAFE_ADMIN' && (
               <Link
-                to={`/cafe/${resolvedKey}/dashboard`}
+                to={`/${resolvedKey}/admin`}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-white/10 border border-white/15 px-3 py-2 text-xs font-semibold text-white hover:bg-white/20"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
