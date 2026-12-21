@@ -1008,10 +1008,10 @@ export function CafeAdminDashboardPage() {
 
       <div className="flex flex-1">
         {/* Desktop Espresso Sidebar */}
-        <aside className="no-print hidden lg:flex w-72 flex-col justify-between bg-[#2C1A10] text-amber-50 border-r border-[#462919]">
-          <div className="p-5 space-y-6">
-            {/* Cafe Brand Header */}
-            <div className="flex items-center gap-3 border-b border-white/10 pb-5">
+        <aside className="no-print hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:max-h-screen w-72 shrink-0 flex-col bg-[#2C1A10] text-amber-50 border-r border-[#462919] overflow-hidden">
+          {/* Cafe Brand Header */}
+          <div className="shrink-0 p-5 pb-4 border-b border-white/10">
+            <div className="flex items-center gap-3">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500 text-[#2C1A10] font-bold shadow-md">
                 <Coffee className="h-6 w-6" />
               </div>
@@ -1022,31 +1022,37 @@ export function CafeAdminDashboardPage() {
                 </p>
               </div>
             </div>
-
-            <nav className="space-y-1">
-              {TABS.map((tab) => {
-                const Icon = tab.icon;
-                const active = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    className={`w-full flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
-                      active
-                        ? 'bg-amber-500 text-[#2C1A10] font-semibold shadow-sm'
-                        : 'text-amber-100/80 hover:bg-white/10 hover:text-white'
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
           </div>
 
-          <div className="p-5 border-t border-white/10 space-y-2.5">
+          <nav
+            aria-label="Cafe Admin Navigation"
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-1"
+          >
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }}
+                  className={`w-full flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-left text-sm font-medium transition ${
+                    active
+                      ? 'bg-amber-500 text-[#2C1A10] font-semibold shadow-sm'
+                      : 'text-amber-100/80 hover:bg-white/10 hover:text-white'
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="shrink-0 p-5 border-t border-white/10 space-y-2.5">
             <Link
               to={`/cafe/${tenantId}`}
               className="w-full flex items-center justify-between rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-white/10 transition"
@@ -1114,45 +1120,61 @@ export function CafeAdminDashboardPage() {
                 onClick={() => setMobileMenuOpen(false)}
                 className="fixed inset-0 bg-slate-950/50"
               />
-              <div className="relative z-10 w-72 bg-[#2C1A10] text-amber-50 p-5 flex flex-col justify-between h-full">
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <span className="font-display text-lg font-bold">{cafe.name}</span>
-                    <button type="button" onClick={() => setMobileMenuOpen(false)}>
-                      <X className="h-5 w-5" />
-                    </button>
-                  </div>
-                  <nav className="space-y-1">
-                    {TABS.map((tab) => {
-                      const Icon = tab.icon;
-                      return (
-                        <button
-                          key={tab.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveTab(tab.id);
-                            setMobileMenuOpen(false);
-                          }}
-                          className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium ${
-                            activeTab === tab.id
-                              ? 'bg-amber-500 text-[#2C1A10] font-semibold'
-                              : 'text-amber-100 hover:bg-white/10'
-                          }`}
-                        >
-                          <Icon className="h-4 w-4" />
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </nav>
+              <div className="relative z-10 w-72 max-w-[85vw] bg-[#2C1A10] text-amber-50 flex flex-col h-full max-h-screen overflow-hidden">
+                <div className="shrink-0 p-5 pb-4 border-b border-white/10 flex items-center justify-between gap-2">
+                  <span className="font-display text-lg font-bold truncate">{cafe.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Close navigation menu"
+                    onClick={() => setMobileMenuOpen(false)}
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
                 </div>
-                <div className="space-y-2 pt-4 border-t border-white/10">
+
+                <nav
+                  aria-label="Mobile Cafe Admin Navigation"
+                  className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 space-y-1"
+                >
+                  {TABS.map((tab) => {
+                    const Icon = tab.icon;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                          setMobileMenuOpen(false);
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        }}
+                        className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm font-medium ${
+                          activeTab === tab.id
+                            ? 'bg-amber-500 text-[#2C1A10] font-semibold'
+                            : 'text-amber-100 hover:bg-white/10'
+                        }`}
+                      >
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </nav>
+
+                <div className="shrink-0 space-y-2 p-4 border-t border-white/10">
                   <Link
                     to={`/cafe/${tenantId}`}
                     className="block rounded-xl bg-white/10 px-3 py-2 text-center text-xs font-semibold"
                   >
                     Open Cafe Website
                   </Link>
+                  <button
+                    type="button"
+                    onClick={handleLogout}
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-rose-950/60 border border-rose-500/30 px-3 py-2 text-xs font-semibold text-rose-100 hover:bg-rose-900/70 transition"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Log Out
+                  </button>
                 </div>
               </div>
             </div>
