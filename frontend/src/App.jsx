@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { CafePlatformProvider } from './context/CafePlatformContext.jsx';
 import { ErrorBoundary } from './components/common/ErrorBoundary.jsx';
-import { LoginPortalPage } from './pages/LoginPortalPage.jsx';
+import { HomePage } from './pages/HomePage.jsx';
 import { SuperAdminLoginPage } from './pages/SuperAdminLoginPage.jsx';
 import { SuperAdminDashboardPage } from './pages/SuperAdminDashboardPage.jsx';
 import { CafeAdminDashboardPage } from './pages/CafeAdminDashboardPage.jsx';
@@ -17,7 +17,7 @@ export default function App() {
       <CafePlatformProvider>
         <BrowserRouter>
           <Routes>
-            <Route path="/" element={<LoginPortalPage />} />
+            <Route path="/" element={<HomePage />} />
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/superadmin" element={<SuperAdminLoginPage />} />
             <Route path="/superadmin/dashboard" element={<SuperAdminDashboardPage />} />

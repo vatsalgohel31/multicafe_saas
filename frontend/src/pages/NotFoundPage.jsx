@@ -13,7 +13,7 @@ export function NotFoundPage() {
           to="/"
           className="inline-flex min-h-[44px] items-center rounded-xl bg-[#3B2314] px-6 text-xs font-semibold text-white hover:bg-[#52301B] transition"
         >
-          Return to Login Portal
+          Return to Home
         </Link>
       </div>
     </div>
