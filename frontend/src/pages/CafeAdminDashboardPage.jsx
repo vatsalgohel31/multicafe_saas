@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Armchair,
@@ -18,6 +18,7 @@ import {
   Layers,
   LayoutDashboard,
   LayoutGrid,
+  Lock,
   LogOut,
   Menu,
   Minus,
@@ -34,11 +35,10 @@ import {
 } from 'lucide-react';
 import {
   CATEGORY_TAGS,
-  DEFAULT_SEATING_ZONES,
   GUEST_CAPACITY_PRESETS,
   MENU_CATEGORIES,
   PAYMENT_METHODS,
-  SEATING_TYPES,
+  formatSeatingLabel,
 } from '../data/demoData.js';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import {
@@ -102,7 +102,7 @@ const EMPTY_TABLE_FORM = {
   number: 1,
   label: 'Table 1',
   seats: 4,
-  zone: 'Main Hall',
+  zone: formatSeatingLabel(4),
   status: 'Available',
   assignedStaffId: '',
   linkedBookingId: '',
@@ -111,12 +111,7 @@ const EMPTY_TABLE_FORM = {
 
 const EMPTY_SEATING_FORM = {
   id: null,
-  name: '',
-  seatingType: 'Indoor',
   chairsCount: 4,
-  syncTableSeats: false,
-  description: '',
-  active: true,
   mappedTableIds: [],
 };
 
@@ -150,6 +145,7 @@ export function CafeAdminDashboardPage() {
     state,
     session,
     logout,
+    loginCafeAdmin,
     exitImpersonation,
     upsertMenuItem,
     deleteMenuItem,
@@ -237,37 +233,47 @@ export function CafeAdminDashboardPage() {
   const [orderPageSize, setOrderPageSize] = useState(5);
   const [billingFilter, setBillingFilter] = useState('All');
   const [rowPaymentMethod, setRowPaymentMethod] = useState({});
+  const [adminLoginEmail, setAdminLoginEmail] = useState('');
+  const [adminLoginPassword, setAdminLoginPassword] = useState('');
+  const [adminLoginError, setAdminLoginError] = useState('');
+  const [showAdminLoginPassword, setShowAdminLoginPassword] = useState(false);
 
-  const cafe = state.cafes.find((c) => c.tenantId === tenantId);
+  const cafe = state.cafes.find((c) => c.tenantId === tenantId || c.id === tenantId);
+  const resolvedKey = cafe?.tenantId || tenantId;
   const cafeCategories = useMemo(() => {
-    const raw = state.categoriesByCafe?.[tenantId];
+    const raw = state.categoriesByCafe?.[resolvedKey];
     if (Array.isArray(raw) && raw.length > 0) return raw;
     return MENU_CATEGORIES.map((name, idx) => ({
-      id: `${tenantId}-cat-${idx + 1}`,
+      id: `${resolvedKey}-cat-${idx + 1}`,
       name,
       tag: name === 'Cold Brews' ? 'Cold Menu' : 'Standard',
       description: '',
       active: true,
     }));
-  }, [state.categoriesByCafe, tenantId]);
+  }, [state.categoriesByCafe, resolvedKey]);
   const cafeSeatingZones = useMemo(() => {
-    const raw = state.seatingZonesByCafe?.[tenantId];
+    const raw = state.seatingZonesByCafe?.[resolvedKey];
     if (Array.isArray(raw) && raw.length > 0) return raw;
-    return DEFAULT_SEATING_ZONES.map((name, idx) => ({
-      id: `${tenantId}-zone-${idx + 1}`,
-      name,
-      seatingType: name === 'Window' ? 'Window' : name === 'Garden Patio' ? 'Outdoor' : 'Indoor',
-      chairsCount: name === 'Window' ? 2 : name === 'Lounge' ? 6 : 4,
-      description: '',
+    return [2, 4, 6, 8].map((count, idx) => ({
+      id: `${resolvedKey}-zone-${idx + 1}`,
+      name: formatSeatingLabel(count),
+      chairsCount: count,
       active: true,
     }));
-  }, [state.seatingZonesByCafe, tenantId]);
-  const menu = state.menuByCafe[tenantId] || [];
-  const tables = state.tablesByCafe[tenantId] || [];
-  const staffList = state.staffByCafe[tenantId] || [];
-  const orders = state.ordersByCafe[tenantId] || [];
-  const bookings = state.bookingsByCafe[tenantId] || [];
-  const payments = state.paymentsByCafe[tenantId] || [];
+  }, [state.seatingZonesByCafe, resolvedKey]);
+  const menu = state.menuByCafe[resolvedKey] || [];
+  const tables = state.tablesByCafe[resolvedKey] || [];
+  const staffList = state.staffByCafe[resolvedKey] || [];
+  const orders = state.ordersByCafe[resolvedKey] || [];
+  const bookings = state.bookingsByCafe[resolvedKey] || [];
+  const payments = state.paymentsByCafe[resolvedKey] || [];
+
+  useEffect(() => {
+    setAdminLoginEmail('');
+    setAdminLoginPassword('');
+    setAdminLoginError('');
+    setShowAdminLoginPassword(false);
+  }, [tenantId]);
 
   useEffect(() => {
     if (
@@ -295,13 +301,17 @@ export function CafeAdminDashboardPage() {
     const q = seatingSearch.trim().toLowerCase();
     return cafeSeatingZones.filter((zone) => {
       if (!q) return true;
+      const mappedLabels = tables
+        .filter((t) => Number(t.seats) === Number(zone.chairsCount) || t.zone === zone.name)
+        .map((t) => String(t.label || '').toLowerCase())
+        .join(' ');
       return (
+        String(zone.chairsCount || '').includes(q) ||
         String(zone.name || '').toLowerCase().includes(q) ||
-        String(zone.seatingType || '').toLowerCase().includes(q) ||
-        String(zone.description || '').toLowerCase().includes(q)
+        mappedLabels.includes(q)
       );
     });
-  }, [cafeSeatingZones, seatingSearch]);
+  }, [cafeSeatingZones, tables, seatingSearch]);
 
   const filteredCategories = useMemo(() => {
     const q = categorySearch.trim().toLowerCase();
@@ -317,8 +327,8 @@ export function CafeAdminDashboardPage() {
 
   const isAuthorized =
     session &&
-    (session.role === 'SUPER_ADMIN' ||
-      (session.role === 'CAFE_ADMIN' && session.tenantId === tenantId));
+    ((session.role === 'SUPER_ADMIN' && session.impersonatedTenantId === resolvedKey) ||
+      (session.role === 'CAFE_ADMIN' && session.tenantId === resolvedKey));
 
   const inspectedOrder = useMemo(
     () => orders.find((o) => o.id === inspectedOrderId) || null,
@@ -365,13 +375,6 @@ export function CafeAdminDashboardPage() {
     });
   }, [tables, staffList, tableSearch, tableStatusFilter, tableZoneFilter]);
 
-  if (!isAuthorized) {
-    if (session?.role === 'CAFE_STAFF' && session.tenantId === tenantId) {
-      return <Navigate to={`/${tenantId}/staff`} replace />;
-    }
-    return <Navigate to="/" replace />;
-  }
-
   if (!cafe) {
     return (
       <div className="min-h-screen bg-[#FAF6F1] flex flex-col items-center justify-center p-6 text-center space-y-4">
@@ -407,6 +410,123 @@ export function CafeAdminDashboardPage() {
         >
           Back to Login
         </button>
+      </div>
+    );
+  }
+
+  if (!isAuthorized) {
+    const handleCafeAdminLoginSubmit = (e) => {
+      e.preventDefault();
+      setAdminLoginError('');
+      if (!isValidEmail(adminLoginEmail)) {
+        setAdminLoginError('Please enter a valid manager email address.');
+        return;
+      }
+      const pwdErr = validatePasswordField(adminLoginPassword, { required: true, min: 6 });
+      if (pwdErr) {
+        setAdminLoginError(pwdErr);
+        return;
+      }
+      const result = loginCafeAdmin(cafe.tenantId, adminLoginEmail, adminLoginPassword);
+      if (!result.ok) {
+        setAdminLoginError(result.error);
+        return;
+      }
+      setAdminLoginPassword('');
+    };
+
+    return (
+      <div className="min-h-screen bg-[#FAF6F1] flex items-center justify-center p-5">
+        <div className="w-full max-w-md rounded-3xl border border-amber-200 bg-white p-6 sm:p-8 shadow-xl space-y-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#3B2314] text-amber-400 shadow-md">
+              <Coffee className="h-6 w-6" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-amber-700">
+                {cafe.city} · Cafe Admin Login
+              </p>
+              <h1 className="font-display text-2xl font-bold text-[#3B2314] truncate">
+                {cafe.name}
+              </h1>
+            </div>
+          </div>
+
+          <p className="text-xs sm:text-sm text-slate-600">
+            Enter <strong>{cafe.name}</strong> manager email and password to open the admin workspace.
+          </p>
+
+          {adminLoginError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs sm:text-sm font-medium text-rose-800"
+            >
+              {adminLoginError}
+            </div>
+          )}
+
+          <form noValidate onSubmit={handleCafeAdminLoginSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="cafe-admin-email"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+              >
+                Admin Email *
+              </label>
+              <input
+                id="cafe-admin-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={adminLoginEmail}
+                onChange={(e) => setAdminLoginEmail(e.target.value)}
+                placeholder={`manager@${cafe.tenantId.replace(/-/g, '')}.com`}
+                className="w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 focus:border-[#3B2314] focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="cafe-admin-password"
+                className="block text-xs font-semibold uppercase tracking-wide text-slate-700"
+              >
+                Password *
+              </label>
+              <div className="relative">
+                <input
+                  id="cafe-admin-password"
+                  type={showAdminLoginPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={adminLoginPassword}
+                  onChange={(e) => setAdminLoginPassword(e.target.value)}
+                  placeholder="Enter manager password"
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-4 pr-11 py-3 text-sm text-slate-900 focus:border-[#3B2314] focus:outline-none focus:ring-2 focus:ring-amber-500/30"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowAdminLoginPassword((v) => !v)}
+                  aria-label={showAdminLoginPassword ? 'Hide password' : 'Show password'}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                >
+                  {showAdminLoginPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#3B2314] px-5 py-3 text-sm font-semibold text-white hover:bg-[#52301B] transition shadow-md"
+            >
+              <Lock className="h-4 w-4" />
+              Sign In to {cafe.name} Admin
+            </button>
+          </form>
+        </div>
       </div>
     );
   }
@@ -471,7 +591,6 @@ export function CafeAdminDashboardPage() {
 
   const handleLogout = () => {
     logout();
-    navigate('/');
   };
 
   const handleReturnSuperAdmin = () => {
@@ -654,7 +773,7 @@ export function CafeAdminDashboardPage() {
       number: nextNum,
       label: `Table ${nextNum}`,
       seats: Number(defaultZone?.chairsCount) || 4,
-      zone: defaultZone?.name || 'Main Hall',
+      zone: defaultZone?.name || formatSeatingLabel(4),
       assignedStaffId: staffList[0]?.id || '',
       linkedBookingId: '',
       previousLinkedBookingId: '',
@@ -670,7 +789,6 @@ export function CafeAdminDashboardPage() {
     setSeatingForm({
       ...EMPTY_SEATING_FORM,
       chairsCount: 4,
-      syncTableSeats: false,
       mappedTableIds: [],
     });
     setSeatingDrawerOpen(true);
@@ -681,16 +799,12 @@ export function CafeAdminDashboardPage() {
     setSeatingActionError('');
     setSeatingSyncNotice('');
     setSeatingTableSearch('');
+    const zoneCount = Number(zoneObj.chairsCount) || 4;
     setSeatingForm({
       id: zoneObj.id,
-      name: zoneObj.name,
-      seatingType: zoneObj.seatingType || 'Indoor',
-      chairsCount: Number(zoneObj.chairsCount) || 4,
-      syncTableSeats: false,
-      description: zoneObj.description || '',
-      active: zoneObj.active ?? true,
+      chairsCount: zoneCount,
       mappedTableIds: tables
-        .filter((t) => t.zone === zoneObj.name)
+        .filter((t) => Number(t.seats) === zoneCount || t.zone === zoneObj.name)
         .map((t) => t.id),
     });
     setSeatingDrawerOpen(true);
@@ -712,41 +826,27 @@ export function CafeAdminDashboardPage() {
     e.preventDefault();
     setSeatingFormError('');
 
-    const nameErr = validateTextField(seatingForm.name, 'Seating Name', { min: 2, max: 40 });
-    if (nameErr) {
-      setSeatingFormError(nameErr);
-      return;
-    }
-
     const chairsVal = Number(seatingForm.chairsCount);
     if (!Number.isInteger(chairsVal) || chairsVal < 1 || chairsVal > 50) {
-      setSeatingFormError('Chairs / number of guests must be a whole number between 1 and 50.');
+      setSeatingFormError('Number of guests / chairs must be a whole number between 1 and 50.');
       return;
     }
 
-    const descErr = validateTextField(seatingForm.description, 'Description', {
-      min: 2,
-      max: 160,
-      required: false,
-    });
-    if (descErr) {
-      setSeatingFormError(descErr);
-      return;
-    }
-
-    const result = upsertSeatingArrangement(tenantId, {
-      ...seatingForm,
+    const result = upsertSeatingArrangement(resolvedKey, {
+      id: seatingForm.id,
       chairsCount: chairsVal,
+      mappedTableIds: seatingForm.mappedTableIds,
+      syncTableSeats: true,
     });
     if (!result.ok) {
       setSeatingFormError(result.error);
       return;
     }
-    if (seatingForm.syncTableSeats) {
-      setSeatingSyncNotice(
-        `Saved "${seatingForm.name.trim()}" (${chairsVal} chairs / guests) and updated mapped tables.`
-      );
-    }
+    setSeatingSyncNotice(
+      `Saved ${formatSeatingLabel(chairsVal)} (${seatingForm.mappedTableIds.length} mapped ${
+        seatingForm.mappedTableIds.length === 1 ? 'table' : 'tables'
+      }).`
+    );
     setSeatingDrawerOpen(false);
   };
 
@@ -756,38 +856,22 @@ export function CafeAdminDashboardPage() {
     const current = Number(zoneObj.chairsCount) || 4;
     const nextCount = Math.max(1, Math.min(50, current + delta));
     if (nextCount === current) return;
-    const result = upsertSeatingArrangement(tenantId, {
-      ...zoneObj,
+    const result = upsertSeatingArrangement(resolvedKey, {
+      id: zoneObj.id,
       chairsCount: nextCount,
-      syncTableSeats: false,
-    });
-    if (!result.ok) {
-      setSeatingActionError(result.error);
-    }
-  };
-
-  const handleSyncChairsToTables = (zoneObj) => {
-    setSeatingActionError('');
-    const chairsVal = Math.max(1, Math.min(50, Number(zoneObj.chairsCount) || 4));
-    const result = upsertSeatingArrangement(tenantId, {
-      ...zoneObj,
-      chairsCount: chairsVal,
       syncTableSeats: true,
     });
     if (!result.ok) {
       setSeatingActionError(result.error);
       return;
     }
-    const mappedCount = tables.filter((t) => t.zone === zoneObj.name).length;
-    setSeatingSyncNotice(
-      `Applied ${chairsVal} chairs / guests to ${mappedCount} mapped ${mappedCount === 1 ? 'table' : 'tables'} in "${zoneObj.name}".`
-    );
+    setSeatingSyncNotice(`Updated seating to ${formatSeatingLabel(nextCount)}.`);
   };
 
   const handleDeleteSeating = (zoneId) => {
     setSeatingActionError('');
     setSeatingSyncNotice('');
-    const result = deleteSeatingArrangement(tenantId, zoneId);
+    const result = deleteSeatingArrangement(resolvedKey, zoneId);
     if (!result.ok) {
       setSeatingActionError(result.error);
       return;
@@ -808,7 +892,7 @@ export function CafeAdminDashboardPage() {
       number: Number(table.number),
       label: table.label,
       seats: Number(table.seats) || 4,
-      zone: table.zone || 'Main Hall',
+      zone: formatSeatingLabel(Number(table.seats) || 4),
       status: table.status || 'Available',
       assignedStaffId: table.assignedStaffId || '',
       linkedBookingId: activeLinkedBooking?.id || '',
@@ -833,21 +917,16 @@ export function CafeAdminDashboardPage() {
     }
     const seatsVal = Number(tableForm.seats);
     if (!Number.isInteger(seatsVal) || seatsVal < 1 || seatsVal > 50) {
-      setTableFormError('Chairs / seating capacity must be between 1 and 50 guests.');
-      return;
-    }
-    const zoneErr = validateTextField(tableForm.zone, 'Floor Zone', { min: 2, max: 30 });
-    if (zoneErr) {
-      setTableFormError(zoneErr);
+      setTableFormError('Chairs / number of guests must be between 1 and 50.');
       return;
     }
 
-    const result = upsertTable(tenantId, {
+    const result = upsertTable(resolvedKey, {
       ...tableForm,
       number: numVal,
       label: tableForm.label.trim(),
       seats: seatsVal,
-      zone: tableForm.zone.trim(),
+      zone: formatSeatingLabel(seatsVal),
     });
     if (!result.ok) {
       setTableFormError(result.error);
@@ -1655,7 +1734,10 @@ export function CafeAdminDashboardPage() {
                       All Seating ({tables.length})
                     </button>
                     {cafeSeatingZones.map((zoneObj) => {
-                      const count = tables.filter((t) => t.zone === zoneObj.name).length;
+                      const zoneCount = Number(zoneObj.chairsCount) || 4;
+                      const count = tables.filter(
+                        (t) => Number(t.seats) === zoneCount || t.zone === zoneObj.name
+                      ).length;
                       const active = tableZoneFilter === zoneObj.name;
                       return (
                         <button
@@ -1671,15 +1753,6 @@ export function CafeAdminDashboardPage() {
                           <span>
                             {zoneObj.name} ({count})
                           </span>
-                          {zoneObj.seatingType && (
-                            <span
-                              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
-                                active ? 'bg-amber-500 text-[#2C1A10]' : 'bg-amber-100 text-amber-900'
-                              }`}
-                            >
-                              {zoneObj.seatingType}
-                            </span>
-                          )}
                         </button>
                       );
                     })}
@@ -1953,7 +2026,7 @@ export function CafeAdminDashboardPage() {
                         Seating Arrangements ({cafeSeatingZones.length})
                       </h3>
                       <p className="text-xs text-slate-500">
-                        Create custom seating sections, set chairs / number of guests per table, update or delete them, and sync mapped tables directly.
+                        Add, update, or remove guest &amp; chair capacities and assign dining tables.
                       </p>
                     </div>
 
@@ -1964,7 +2037,7 @@ export function CafeAdminDashboardPage() {
                           type="text"
                           value={seatingSearch}
                           onChange={(e) => setSeatingSearch(e.target.value)}
-                          placeholder="Search seating zones or types..."
+                          placeholder="Search by guests or table..."
                           className="rounded-xl border border-slate-300 pl-9 pr-3 py-2 text-xs focus:border-amber-600 focus:outline-none"
                         />
                       </div>
@@ -1982,7 +2055,7 @@ export function CafeAdminDashboardPage() {
                         className="inline-flex items-center gap-1.5 rounded-xl bg-[#3B2314] px-4 py-2 text-xs font-semibold text-white hover:bg-[#52301B]"
                       >
                         <Plus className="h-4 w-4" />
-                        Add Seating
+                        Add Guests / Chairs
                       </button>
                     </div>
                   </div>
@@ -2018,53 +2091,27 @@ export function CafeAdminDashboardPage() {
 
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {filteredSeatingZones.map((zoneObj) => {
-                      const mappedTables = tables.filter((t) => t.zone === zoneObj.name);
-                      const totalSeats = mappedTables.reduce((sum, t) => sum + (Number(t.seats) || 0), 0);
                       const zoneChairs = Math.max(1, Number(zoneObj.chairsCount) || 4);
+                      const mappedTables = tables.filter(
+                        (t) => Number(t.seats) === zoneChairs || t.zone === zoneObj.name
+                      );
+                      const totalSeats = mappedTables.reduce((sum, t) => sum + (Number(t.seats) || 0), 0);
                       const isConfirmingDelete = confirmDeleteSeatingId === zoneObj.id;
 
                       return (
                         <div
                           key={zoneObj.id}
-                          className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-4 transition ${
-                            zoneObj.active !== false
-                              ? 'border-amber-200/80 bg-[#FFFDF9]'
-                              : 'border-slate-200 bg-slate-50 opacity-80'
-                          }`}
+                          className="rounded-2xl border border-amber-200/80 bg-[#FFFDF9] p-4 sm:p-5 flex flex-col justify-between gap-4 transition"
                         >
-                          <div className="space-y-2.5">
+                          <div className="space-y-3">
                             <div className="flex items-start justify-between gap-2">
-                              <div className="space-y-1">
-                                <h4 className="font-display text-base font-bold text-[#3B2314]">
-                                  {zoneObj.name}
+                              <div>
+                                <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
+                                  No. of Guests / Chairs
+                                </p>
+                                <h4 className="font-display text-lg font-bold text-[#3B2314]">
+                                  {zoneChairs} {zoneChairs === 1 ? 'Guest / Chair' : 'Guests / Chairs'}
                                 </h4>
-                                <div className="flex flex-wrap items-center gap-1.5">
-                                  <span
-                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                      zoneObj.seatingType === 'VIP / Private'
-                                        ? 'border-amber-300 bg-amber-100 text-amber-950'
-                                        : zoneObj.seatingType === 'Outdoor'
-                                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                          : zoneObj.seatingType === 'Window'
-                                            ? 'border-sky-200 bg-sky-50 text-sky-900'
-                                            : 'border-slate-200 bg-slate-100 text-slate-700'
-                                    }`}
-                                  >
-                                    {zoneObj.seatingType || 'Indoor'}
-                                  </span>
-                                  <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-950">
-                                    {zoneChairs} {zoneChairs === 1 ? 'Chair / Guest' : 'Chairs / Guests'}
-                                  </span>
-                                  <span
-                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
-                                      zoneObj.active !== false
-                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
-                                        : 'border-slate-300 bg-slate-200 text-slate-700'
-                                    }`}
-                                  >
-                                    {zoneObj.active !== false ? 'Active Floor' : 'Hidden'}
-                                  </span>
-                                </div>
                               </div>
                               <div className="text-right shrink-0">
                                 <span className="inline-block rounded-xl bg-[#3B2314] px-2.5 py-1 text-xs font-bold text-white">
@@ -2076,50 +2123,32 @@ export function CafeAdminDashboardPage() {
                               </div>
                             </div>
 
-                            {zoneObj.description && (
-                              <p className="text-xs text-slate-600">{zoneObj.description}</p>
-                            )}
-
                             <div className="rounded-xl border border-amber-200/80 bg-[#FAF6F1] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
-                              <div>
-                                <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
-                                  Chairs / No. of Guests
-                                </p>
-                                <p className="text-[11px] text-slate-500">
-                                  Default guests per table
-                                </p>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-semibold text-slate-700">
+                                Adjust Chairs / Guests
+                              </span>
+                              <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleAdjustZoneChairs(zoneObj, -1)}
                                   disabled={zoneChairs <= 1}
-                                  title="Decrease chairs / guests"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                  title="Decrease guests / chairs"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                                 >
                                   <Minus className="h-3.5 w-3.5" />
                                 </button>
-                                <span className="min-w-[68px] text-center rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs font-bold text-[#3B2314]">
+                                <span className="min-w-[74px] text-center rounded-lg border border-amber-200 bg-white px-2.5 py-1 text-xs font-bold text-[#3B2314]">
                                   {zoneChairs} {zoneChairs === 1 ? 'Guest' : 'Guests'}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => handleAdjustZoneChairs(zoneObj, 1)}
                                   disabled={zoneChairs >= 50}
-                                  title="Increase chairs / guests"
-                                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                                  title="Increase guests / chairs"
+                                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:opacity-40"
                                 >
                                   <Plus className="h-3.5 w-3.5" />
                                 </button>
-                                {mappedTables.length > 0 && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSyncChairsToTables(zoneObj)}
-                                    className="rounded-lg border border-amber-300 bg-amber-100 px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-200 transition"
-                                  >
-                                    Apply to Tables
-                                  </button>
-                                )}
                               </div>
                             </div>
 
@@ -2140,7 +2169,7 @@ export function CafeAdminDashboardPage() {
                                 </div>
                               ) : (
                                 <p className="text-xs text-slate-400">
-                                  No tables mapped yet — click Edit &amp; Map Tables to assign tables.
+                                  No tables assigned yet — click Update to map tables.
                                 </p>
                               )}
                             </div>
@@ -2154,7 +2183,7 @@ export function CafeAdminDashboardPage() {
                                 className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
-                                Edit &amp; Map Tables
+                                Update &amp; Map Tables
                               </button>
                               <button
                                 type="button"
@@ -2164,16 +2193,16 @@ export function CafeAdminDashboardPage() {
                                 className="inline-flex items-center justify-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
-                                Delete
+                                Remove
                               </button>
                             </div>
 
                             {isConfirmingDelete && (
                               <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs space-y-2">
                                 <p className="font-semibold text-rose-800">
-                                  Delete &quot;{zoneObj.name}&quot;?
+                                  Remove {zoneChairs} {zoneChairs === 1 ? 'Guest / Chair' : 'Guests / Chairs'}?
                                   {mappedTables.length > 0
-                                    ? ` (${mappedTables.length} tables move to fallback seating)`
+                                    ? ` (${mappedTables.length} tables move to remaining seating)`
                                     : ''}
                                 </p>
                                 <div className="flex items-center gap-2">
@@ -2202,7 +2231,7 @@ export function CafeAdminDashboardPage() {
                     {filteredSeatingZones.length === 0 && (
                       <div className="col-span-full rounded-2xl border border-dashed border-amber-200 bg-[#FFFDF9] p-10 text-center space-y-2">
                         <p className="text-sm font-semibold text-[#3B2314]">
-                          No seating arrangements matched your search.
+                          No seating guest capacities matched your search.
                         </p>
                       </div>
                     )}
@@ -4061,10 +4090,14 @@ export function CafeAdminDashboardPage() {
                 <button
                   type="button"
                   onClick={() =>
-                    setTableForm((p) => ({
-                      ...p,
-                      seats: Math.max(1, (Number(p.seats) || 1) - 1),
-                    }))
+                    setTableForm((p) => {
+                      const nextSeats = Math.max(1, (Number(p.seats) || 1) - 1);
+                      return {
+                        ...p,
+                        seats: nextSeats,
+                        zone: formatSeatingLabel(nextSeats),
+                      };
+                    })
                   }
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                   title="Decrease chairs / guests"
@@ -4077,21 +4110,35 @@ export function CafeAdminDashboardPage() {
                   max={50}
                   required
                   value={tableForm.seats}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === '') {
+                      setTableForm((p) => ({ ...p, seats: '' }));
+                      return;
+                    }
+                    const nextNum = Number(val);
                     setTableForm((p) => ({
                       ...p,
-                      seats: e.target.value === '' ? '' : Number(e.target.value),
-                    }))
-                  }
+                      seats: nextNum,
+                      zone:
+                        Number.isInteger(nextNum) && nextNum >= 1 && nextNum <= 50
+                          ? formatSeatingLabel(nextNum)
+                          : p.zone,
+                    }));
+                  }}
                   className="w-full rounded-xl border border-slate-300 px-3 py-2 text-center text-sm font-semibold"
                 />
                 <button
                   type="button"
                   onClick={() =>
-                    setTableForm((p) => ({
-                      ...p,
-                      seats: Math.min(50, (Number(p.seats) || 0) + 1),
-                    }))
+                    setTableForm((p) => {
+                      const nextSeats = Math.min(50, (Number(p.seats) || 0) + 1);
+                      return {
+                        ...p,
+                        seats: nextSeats,
+                        zone: formatSeatingLabel(nextSeats),
+                      };
+                    })
                   }
                   className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                   title="Increase chairs / guests"
@@ -4113,17 +4160,24 @@ export function CafeAdminDashboardPage() {
                   setTableForm((p) => ({
                     ...p,
                     zone: nextZoneName,
-                    seats: !p.id && matchedZone?.chairsCount ? Number(matchedZone.chairsCount) : p.seats,
+                    seats: matchedZone?.chairsCount ? Number(matchedZone.chairsCount) : p.seats,
                   }));
                 }}
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
               >
                 {(cafeSeatingZones.some((z) => z.name === tableForm.zone)
                   ? cafeSeatingZones
-                  : [{ id: tableForm.zone, name: tableForm.zone, chairsCount: tableForm.seats }, ...cafeSeatingZones]
+                  : [
+                      {
+                        id: tableForm.zone,
+                        name: tableForm.zone,
+                        chairsCount: tableForm.seats || 4,
+                      },
+                      ...cafeSeatingZones,
+                    ]
                 ).map((z) => (
                   <option key={z.id} value={z.name}>
-                    {z.name} ({z.chairsCount || 4} Guests)
+                    {z.name}
                   </option>
                 ))}
               </select>
@@ -4374,12 +4428,16 @@ export function CafeAdminDashboardPage() {
         </form>
       </OffCanvasDrawer>
 
-      {/* Off-Canvas Drawer: Add / Edit Seating Arrangement */}
+      {/* Off-Canvas Drawer: Add / Update Seating Guest / Chair Capacity */}
       <OffCanvasDrawer
         open={seatingDrawerOpen}
         onClose={() => setSeatingDrawerOpen(false)}
-        title={seatingForm.id ? `Edit Seating: ${seatingForm.name}` : 'Create Seating Arrangement'}
-        subtitle="Set up floor zones (VIP, Patio, Rooftop, Window) and map tables"
+        title={
+          seatingForm.id
+            ? 'Update No. of Guests / Chairs'
+            : 'Add No. of Guests / Chairs'
+        }
+        subtitle="Add, update, or remove guest & chair capacities and assign tables"
         headerTone="espresso"
         footer={
           <div className="flex justify-end gap-3">
@@ -4395,7 +4453,7 @@ export function CafeAdminDashboardPage() {
               form="seating-arrangement-form"
               className="rounded-xl bg-[#3B2314] px-5 py-2 text-sm font-semibold text-white hover:bg-[#52301B]"
             >
-              {seatingForm.id ? 'Save Seating' : 'Create Seating'}
+              {seatingForm.id ? 'Save Update' : 'Add Guests / Chairs'}
             </button>
           </div>
         }
@@ -4412,43 +4470,10 @@ export function CafeAdminDashboardPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                Seating Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={seatingForm.name}
-                onChange={(e) => setSeatingForm((p) => ({ ...p, name: e.target.value }))}
-                placeholder="e.g., VIP Lounge or Rooftop Deck"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-700">
-                Seating Style / Type
-              </label>
-              <select
-                value={seatingForm.seatingType}
-                onChange={(e) => setSeatingForm((p) => ({ ...p, seatingType: e.target.value }))}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm"
-              >
-                {SEATING_TYPES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-amber-200/80 bg-[#FAF6F1] p-3.5 space-y-2.5">
+          <div className="rounded-xl border border-amber-200/80 bg-[#FAF6F1] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="block text-xs font-semibold text-slate-700">
-                Chairs / Number of Guests (Per Table) *
+                No. of Guests / Chairs *
               </label>
               <span className="text-[11px] font-medium text-slate-500">1 to 50 guests</span>
             </div>
@@ -4462,7 +4487,7 @@ export function CafeAdminDashboardPage() {
                   }))
                 }
                 className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                title="Decrease chairs / guests"
+                title="Decrease guests / chairs"
               >
                 <Minus className="h-4 w-4" />
               </button>
@@ -4489,7 +4514,7 @@ export function CafeAdminDashboardPage() {
                   }))
                 }
                 className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                title="Increase chairs / guests"
+                title="Increase guests / chairs"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -4510,47 +4535,12 @@ export function CafeAdminDashboardPage() {
                 ))}
               </div>
             </div>
-            <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer pt-1">
-              <input
-                type="checkbox"
-                checked={Boolean(seatingForm.syncTableSeats)}
-                onChange={(e) =>
-                  setSeatingForm((p) => ({ ...p, syncTableSeats: e.target.checked }))
-                }
-                className="accent-[#3B2314]"
-              />
-              Update chairs / number of guests on all mapped tables to match (
-              {Number(seatingForm.chairsCount) || 4} guests)
-            </label>
           </div>
-
-          <div className="space-y-1">
-            <label className="block text-xs font-semibold text-slate-700">
-              Description (Optional)
-            </label>
-            <textarea
-              rows={2}
-              value={seatingForm.description}
-              onChange={(e) => setSeatingForm((p) => ({ ...p, description: e.target.value }))}
-              placeholder="e.g., Quiet air-conditioned booths near barista bar"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={seatingForm.active}
-              onChange={(e) => setSeatingForm((p) => ({ ...p, active: e.target.checked }))}
-              className="accent-[#3B2314]"
-            />
-            Show as active floor seating section
-          </label>
 
           <div className="border-t border-slate-200 pt-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold text-slate-700">
-                Map Tables to This Seating ({seatingForm.mappedTableIds.length} selected)
+                Map Tables to This Guest Capacity ({seatingForm.mappedTableIds.length} selected)
               </p>
               <div className="flex items-center gap-2 text-xs">
                 <button

@@ -5,6 +5,7 @@ import {
   createStarterMenuForNewCafe,
   createStarterSeatingZonesForCafe,
   createStarterTablesForNewCafe,
+  formatSeatingLabel,
 } from '../data/demoData.js';
 import { slugifyTenantId } from '../lib/currency.js';
 
@@ -45,6 +46,7 @@ function reconcilePlatformState(parsed) {
   const nextStaffByCafe = { ...(parsed.staffByCafe || {}) };
   const nextCategoriesByCafe = { ...(parsed.categoriesByCafe || {}) };
   const nextSeatingZonesByCafe = { ...(parsed.seatingZonesByCafe || {}) };
+  const nextTablesByCafe = { ...(parsed.tablesByCafe || {}) };
 
   for (const cafe of parsed.cafes) {
     const key = cafe.tenantId || cafe.id;
@@ -97,47 +99,60 @@ function reconcilePlatformState(parsed) {
     nextCategoriesByCafe[key] = baseCats;
 
     const existingZones = nextSeatingZonesByCafe[key];
-    const baseZones =
+    const seenCounts = new Set();
+    const baseZones = [];
+    const rawZoneList =
       Array.isArray(existingZones) && existingZones.length > 0
         ? existingZones
-            .map((z, idx) => ({
-              id: z.id || `${key}-zone-${idx + 1}`,
-              name: String(z.name || '').trim(),
-              seatingType: String(z.seatingType || 'Indoor').trim() || 'Indoor',
-              chairsCount: Math.max(
-                1,
-                Math.min(
-                  50,
-                  Number(z.chairsCount) ||
-                    (String(z.name || '').trim().toLowerCase() === 'window'
-                      ? 2
-                      : String(z.name || '').trim().toLowerCase() === 'lounge'
-                        ? 6
-                        : 4)
-                )
-              ),
-              description: String(z.description || '').trim(),
-              active: z.active ?? true,
-            }))
-            .filter((z) => z.name)
         : createStarterSeatingZonesForCafe(key);
 
-    const knownZones = new Set(baseZones.map((z) => z.name.toLowerCase()));
-    const cafeTables = (parsed.tablesByCafe && parsed.tablesByCafe[key]) || [];
-    for (const tbl of cafeTables) {
-      const zName = String(tbl.zone || '').trim();
-      if (zName && !knownZones.has(zName.toLowerCase())) {
-        knownZones.add(zName.toLowerCase());
+    for (let idx = 0; idx < rawZoneList.length; idx += 1) {
+      const z = rawZoneList[idx];
+      const count = Math.max(
+        1,
+        Math.min(
+          50,
+          Math.round(
+            Number(z.chairsCount) ||
+              (String(z.name || '').trim().toLowerCase() === 'window'
+                ? 2
+                : String(z.name || '').trim().toLowerCase() === 'lounge'
+                  ? 6
+                  : 4)
+          )
+        )
+      );
+      if (!seenCounts.has(count)) {
+        seenCounts.add(count);
         baseZones.push({
-          id: `${key}-zone-${baseZones.length + 1}`,
-          name: zName,
-          seatingType: 'Indoor',
-          chairsCount: Math.max(1, Math.min(50, Number(tbl.seats) || 4)),
-          description: '',
+          id: z.id || `${key}-zone-${baseZones.length + 1}`,
+          name: formatSeatingLabel(count),
+          chairsCount: count,
           active: true,
         });
       }
     }
+
+    const cafeTables = nextTablesByCafe[key] || [];
+    nextTablesByCafe[key] = cafeTables.map((tbl) => {
+      const cleanSeats = Math.max(1, Math.min(50, Math.round(Number(tbl.seats) || 4)));
+      if (!seenCounts.has(cleanSeats)) {
+        seenCounts.add(cleanSeats);
+        baseZones.push({
+          id: `${key}-zone-${baseZones.length + 1}`,
+          name: formatSeatingLabel(cleanSeats),
+          chairsCount: cleanSeats,
+          active: true,
+        });
+      }
+      return {
+        ...tbl,
+        seats: cleanSeats,
+        zone: formatSeatingLabel(cleanSeats),
+      };
+    });
+
+    baseZones.sort((a, b) => a.chairsCount - b.chairsCount);
     nextSeatingZonesByCafe[key] = baseZones;
   }
 
@@ -146,6 +161,7 @@ function reconcilePlatformState(parsed) {
     staffByCafe: nextStaffByCafe,
     categoriesByCafe: nextCategoriesByCafe,
     seatingZonesByCafe: nextSeatingZonesByCafe,
+    tablesByCafe: nextTablesByCafe,
   };
 }
 
@@ -818,31 +834,28 @@ export function CafePlatformProvider({ children }) {
 
   const upsertSeatingArrangement = useCallback(
     (tenantId, zoneData) => {
-      const cleanName = String(zoneData.name || '').trim();
-      if (!cleanName) {
-        return { ok: false, error: 'Seating arrangement name is required.' };
-      }
-
-      const parsedChairs = Number(zoneData.chairsCount ?? 4);
-      if (!Number.isFinite(parsedChairs) || parsedChairs < 1 || parsedChairs > 50) {
+      const parsedChairs = Number(zoneData.chairsCount);
+      if (!Number.isInteger(parsedChairs) || parsedChairs < 1 || parsedChairs > 50) {
         return {
           ok: false,
-          error: 'Chairs / number of guests must be between 1 and 50.',
+          error: 'Number of guests / chairs must be a whole number between 1 and 50.',
         };
       }
-      const cleanChairs = Math.round(parsedChairs);
+      const cleanChairs = parsedChairs;
+      const cleanName = formatSeatingLabel(cleanChairs);
 
       const matchedCafe = findMatchingCafe(state.cafes, tenantId);
       const targetKey = matchedCafe?.tenantId || tenantId;
       const latest = state.seatingZonesByCafe?.[targetKey] ? state : readStoredState();
       const existingList = latest.seatingZonesByCafe?.[targetKey] || [];
       const duplicate = existingList.some(
-        (z) =>
-          z.id !== zoneData.id &&
-          String(z.name || '').trim().toLowerCase() === cleanName.toLowerCase()
+        (z) => z.id !== zoneData.id && Number(z.chairsCount) === cleanChairs
       );
       if (duplicate) {
-        return { ok: false, error: `Seating arrangement "${cleanName}" already exists.` };
+        return {
+          ok: false,
+          error: `Seating for "${cleanName}" already exists.`,
+        };
       }
 
       let savedZone = null;
@@ -850,56 +863,62 @@ export function CafePlatformProvider({ children }) {
         const list = prev.seatingZonesByCafe?.[targetKey] || [];
         const existing = zoneData.id ? list.find((z) => z.id === zoneData.id) : null;
         const oldName = existing ? String(existing.name || '').trim() : null;
+        const oldChairs = existing ? Number(existing.chairsCount) : null;
 
         savedZone = existing
           ? {
-              ...existing,
+              id: existing.id,
               name: cleanName,
-              seatingType: String(zoneData.seatingType || 'Indoor').trim() || 'Indoor',
               chairsCount: cleanChairs,
-              description: String(zoneData.description || '').trim(),
-              active: zoneData.active ?? true,
+              active: true,
             }
           : {
               id: `${targetKey}-zone-${Date.now()}`,
               name: cleanName,
-              seatingType: String(zoneData.seatingType || 'Indoor').trim() || 'Indoor',
               chairsCount: cleanChairs,
-              description: String(zoneData.description || '').trim(),
-              active: zoneData.active ?? true,
+              active: true,
             };
 
-        const nextZones = existing
-          ? list.map((z) => (z.id === existing.id ? savedZone : z))
-          : [...list, savedZone];
+        const nextZones = (
+          existing
+            ? list.map((z) => (z.id === existing.id ? savedZone : z))
+            : [...list, savedZone]
+        ).sort((a, b) => Number(a.chairsCount) - Number(b.chairsCount));
 
         let nextTables = prev.tablesByCafe?.[targetKey] || [];
-        if (oldName && oldName !== cleanName) {
+        if (existing && (oldName !== cleanName || oldChairs !== cleanChairs)) {
           nextTables = nextTables.map((t) =>
-            t.zone === oldName ? { ...t, zone: cleanName } : t
+            t.zone === oldName || Number(t.seats) === oldChairs
+              ? { ...t, zone: cleanName, seats: cleanChairs }
+              : t
           );
         }
 
         if (Array.isArray(zoneData.mappedTableIds)) {
           const mappedSet = new Set(zoneData.mappedTableIds);
-          const fallbackZone =
-            nextZones.find((z) => z.id !== savedZone.id)?.name || cleanName;
+          const fallbackZone = nextZones.find((z) => z.id !== savedZone.id) || savedZone;
           nextTables = nextTables.map((t) => {
             if (mappedSet.has(t.id)) {
+              return { ...t, zone: cleanName, seats: cleanChairs };
+            }
+            if (
+              existing &&
+              (t.zone === cleanName || Number(t.seats) === cleanChairs) &&
+              fallbackZone.id !== savedZone.id
+            ) {
               return {
                 ...t,
-                zone: cleanName,
-                ...(zoneData.syncTableSeats ? { seats: cleanChairs } : {}),
+                zone: fallbackZone.name,
+                seats: Number(fallbackZone.chairsCount) || 4,
               };
-            }
-            if (existing && t.zone === cleanName && fallbackZone !== cleanName) {
-              return { ...t, zone: fallbackZone };
             }
             return t;
           });
         } else if (zoneData.syncTableSeats) {
           nextTables = nextTables.map((t) =>
-            t.zone === cleanName ? { ...t, seats: cleanChairs } : t
+            t.zone === cleanName || Number(t.seats) === cleanChairs
+              ? { ...t, zone: cleanName, seats: cleanChairs }
+              : t
           );
         }
 
@@ -932,16 +951,22 @@ export function CafePlatformProvider({ children }) {
         return { ok: false, error: 'Seating arrangement not found.' };
       }
       if (currentList.length <= 1) {
-        return { ok: false, error: 'At least one seating arrangement must remain.' };
+        return { ok: false, error: 'At least one seating option must remain.' };
       }
 
-      const fallbackZone = currentList.find((z) => z.id !== zoneId)?.name || '';
+      const fallbackZone = currentList.find((z) => z.id !== zoneId);
       commitState((prev) => {
         const list = prev.seatingZonesByCafe?.[targetKey] || [];
         const remaining = list.filter((z) => z.id !== zoneId);
-        const fallback = remaining[0]?.name || fallbackZone;
+        const fallback = remaining[0] || fallbackZone;
         const nextTables = (prev.tablesByCafe?.[targetKey] || []).map((t) =>
-          t.zone === target.name ? { ...t, zone: fallback } : t
+          t.zone === target.name || Number(t.seats) === Number(target.chairsCount)
+            ? {
+                ...t,
+                zone: fallback.name,
+                seats: Number(fallback.chairsCount) || 4,
+              }
+            : t
         );
 
         return {
@@ -1091,8 +1116,8 @@ export function CafePlatformProvider({ children }) {
 
         const cleanLabel =
           String(tableData.label || '').trim() || `Table ${cleanNumber}`;
-        const cleanSeats = Math.max(1, Math.min(50, Number(tableData.seats) || 4));
-        const cleanZone = String(tableData.zone || '').trim() || 'Main Hall';
+        const cleanSeats = Math.max(1, Math.min(50, Math.round(Number(tableData.seats) || 4)));
+        const cleanZone = formatSeatingLabel(cleanSeats);
         const cleanStatus = tableData.status || existing?.status || 'Available';
 
         savedTable = existing
@@ -1191,8 +1216,28 @@ export function CafePlatformProvider({ children }) {
           );
         }
 
+        const existingZones = prev.seatingZonesByCafe?.[targetKey] || [];
+        const hasCapacityOption = existingZones.some(
+          (z) => Number(z.chairsCount) === cleanSeats
+        );
+        const nextZones = hasCapacityOption
+          ? existingZones
+          : [
+              ...existingZones,
+              {
+                id: `${targetKey}-zone-${Date.now()}`,
+                name: cleanZone,
+                chairsCount: cleanSeats,
+                active: true,
+              },
+            ].sort((a, b) => Number(a.chairsCount) - Number(b.chairsCount));
+
         return {
           ...prev,
+          seatingZonesByCafe: {
+            ...prev.seatingZonesByCafe,
+            [targetKey]: nextZones,
+          },
           tablesByCafe: {
             ...prev.tablesByCafe,
             [targetKey]: nextTables,

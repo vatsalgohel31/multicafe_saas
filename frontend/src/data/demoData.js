@@ -14,7 +14,16 @@ export const CATEGORY_TAGS = [
   'Chef Recommended',
 ];
 
-export const DEFAULT_SEATING_ZONES = ['Window', 'Main Hall', 'Garden Patio', 'Lounge'];
+export const DEFAULT_SEATING_GUEST_COUNTS = [2, 4, 6, 8];
+
+export function formatSeatingLabel(count) {
+  const num = Math.max(1, Math.min(50, Math.round(Number(count) || 4)));
+  return `${num} ${num === 1 ? 'Guest / Chair' : 'Guests / Chairs'}`;
+}
+
+export const DEFAULT_SEATING_ZONES = DEFAULT_SEATING_GUEST_COUNTS.map((count) =>
+  formatSeatingLabel(count)
+);
 
 export const SEATING_TYPES = [
   'Indoor',
@@ -45,35 +54,10 @@ export function createStarterCategoriesForCafe(cafeId) {
 }
 
 export function createStarterSeatingZonesForCafe(cafeId) {
-  const meta = {
-    Window: {
-      type: 'Window',
-      chairsCount: 2,
-      description: 'Bright street-side window tables',
-    },
-    'Main Hall': {
-      type: 'Indoor',
-      chairsCount: 4,
-      description: 'Central espresso bar dining floor',
-    },
-    'Garden Patio': {
-      type: 'Outdoor',
-      chairsCount: 4,
-      description: 'Open-air courtyard and patio seating',
-    },
-    Lounge: {
-      type: 'VIP / Private',
-      chairsCount: 6,
-      description: 'Cozy sofa booths and quiet lounge tables',
-    },
-  };
-
-  return DEFAULT_SEATING_ZONES.map((name, idx) => ({
+  return DEFAULT_SEATING_GUEST_COUNTS.map((chairsCount, idx) => ({
     id: `${cafeId}-zone-${idx + 1}`,
-    name,
-    seatingType: meta[name]?.type || 'Indoor',
-    chairsCount: meta[name]?.chairsCount || 4,
-    description: meta[name]?.description || '',
+    name: formatSeatingLabel(chairsCount),
+    chairsCount,
     active: true,
   }));
 }
@@ -306,8 +290,7 @@ function buildMenuForCafe(prefix, priceOffset = 0, signatureDish = 'House Specia
 }
 
 function buildTables(cafeId, staffIds, occupiedTables = [1, 3], reservedTables = [5]) {
-  const zones = ['Window', 'Window', 'Main Hall', 'Main Hall', 'Garden Patio', 'Garden Patio', 'Lounge', 'Lounge'];
-  const seats = [2, 2, 4, 4, 4, 6, 2, 4];
+  const seats = [2, 2, 4, 4, 4, 6, 6, 8];
 
   return Array.from({ length: 8 }, (_, idx) => {
     const number = idx + 1;
@@ -320,7 +303,7 @@ function buildTables(cafeId, staffIds, occupiedTables = [1, 3], reservedTables =
       number,
       label: `Table ${number}`,
       seats: seats[idx],
-      zone: zones[idx],
+      zone: formatSeatingLabel(seats[idx]),
       status,
       assignedStaffId: staffIds[idx % staffIds.length] || null,
     };
