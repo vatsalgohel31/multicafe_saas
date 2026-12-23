@@ -396,7 +396,7 @@ export function CafePlatformProvider({ children }) {
         loggedInAt: new Date().toISOString(),
       };
       commitSession(nextSession);
-      return { ok: true, session: nextSession, redirectTo: '/superadmin/dashboard' };
+      return { ok: true, session: nextSession, redirectTo: '/superadmin' };
     },
     [state.superAdmin, commitSession]
   );

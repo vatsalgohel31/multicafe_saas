@@ -1,21 +1,15 @@
 import { useState } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
 import { ArrowRight, Eye, EyeOff, Lock, ShieldCheck, UserCheck } from 'lucide-react';
 import { useCafePlatform } from '../context/CafePlatformContext.jsx';
 import { isValidEmail, validatePasswordField } from '../lib/validation.js';
 
 export function SuperAdminLoginPage() {
-  const navigate = useNavigate();
-  const { session, loginSuperAdmin } = useCafePlatform();
+  const { loginSuperAdmin } = useCafePlatform();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
-
-  if (session?.role === 'SUPER_ADMIN') {
-    return <Navigate to="/superadmin/dashboard" replace />;
-  }
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -38,7 +32,7 @@ export function SuperAdminLoginPage() {
       return;
     }
 
-    navigate(result.redirectTo);
+    setPassword('');
   };
 
   return (

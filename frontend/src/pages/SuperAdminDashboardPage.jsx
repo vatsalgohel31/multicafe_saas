@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import {
   Building2,
   Check,
@@ -27,6 +27,7 @@ import {
 } from '../lib/validation.js';
 import { OffCanvasDrawer } from '../components/common/OffCanvasDrawer.jsx';
 import { PlainStatusBadge } from '../components/common/PlainBadges.jsx';
+import { SuperAdminLoginPage } from './SuperAdminLoginPage.jsx';
 
 const EMPTY_FORM = {
   name: '',
@@ -38,7 +39,6 @@ const EMPTY_FORM = {
 };
 
 export function SuperAdminDashboardPage() {
-  const navigate = useNavigate();
   const {
     state,
     session,
@@ -102,7 +102,7 @@ export function SuperAdminDashboardPage() {
   }, [state.cafes, search, statusFilter]);
 
   if (!session || session.role !== 'SUPER_ADMIN') {
-    return <Navigate to="/superadmin" replace />;
+    return <SuperAdminLoginPage />;
   }
 
   const openCreateDrawer = () => {
@@ -186,7 +186,6 @@ export function SuperAdminDashboardPage() {
 
   const handleLogout = () => {
     logout();
-    navigate('/superadmin');
   };
 
   return (

@@ -584,7 +584,7 @@ export function CafeAdminDashboardPage() {
 
   const handleReturnSuperAdmin = () => {
     exitImpersonation();
-    navigate('/superadmin/dashboard');
+    navigate('/superadmin');
   };
 
   const openAddMenu = () => {
