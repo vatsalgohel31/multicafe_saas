@@ -215,7 +215,6 @@ export function CafeAdminDashboardPage() {
   const [confirmDeleteTableId, setConfirmDeleteTableId] = useState(null);
   const [tableSearch, setTableSearch] = useState('');
   const [tableStatusFilter, setTableStatusFilter] = useState('All');
-  const [tableZoneFilter, setTableZoneFilter] = useState('All');
   const [seatingDrawerOpen, setSeatingDrawerOpen] = useState(false);
   const [seatingForm, setSeatingForm] = useState(EMPTY_SEATING_FORM);
   const [seatingFormError, setSeatingFormError] = useState('');
@@ -285,15 +284,6 @@ export function CafeAdminDashboardPage() {
   }, [cafeCategories, menuCategoryFilter]);
 
   useEffect(() => {
-    if (
-      tableZoneFilter !== 'All' &&
-      !cafeSeatingZones.some((z) => z.name === tableZoneFilter)
-    ) {
-      setTableZoneFilter('All');
-    }
-  }, [cafeSeatingZones, tableZoneFilter]);
-
-  useEffect(() => {
     setOrderPage(1);
   }, [tenantId, orderPaymentFilter, orderPageSize]);
 
@@ -356,7 +346,6 @@ export function CafeAdminDashboardPage() {
     const q = tableSearch.trim().toLowerCase();
     return tables.filter((t) => {
       if (tableStatusFilter !== 'All' && t.status !== tableStatusFilter) return false;
-      if (tableZoneFilter !== 'All' && t.zone !== tableZoneFilter) return false;
       if (!q) return true;
       const waiterNames = staffList
         .filter(
@@ -373,7 +362,7 @@ export function CafeAdminDashboardPage() {
         waiterNames.includes(q)
       );
     });
-  }, [tables, staffList, tableSearch, tableStatusFilter, tableZoneFilter]);
+  }, [tables, staffList, tableSearch, tableStatusFilter]);
 
   if (!cafe) {
     return (
@@ -1718,51 +1707,6 @@ export function CafeAdminDashboardPage() {
                         Add New Table
                       </button>
                     </div>
-                  </div>
-
-                  {/* Live Seating Arrangement Filter Pills mapped to Table Management */}
-                  <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-100 bg-[#FAF6F1] p-3">
-                    <button
-                      type="button"
-                      onClick={() => setTableZoneFilter('All')}
-                      className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                        tableZoneFilter === 'All'
-                          ? 'bg-[#3B2314] text-white'
-                          : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
-                      }`}
-                    >
-                      All Seating ({tables.length})
-                    </button>
-                    {cafeSeatingZones.map((zoneObj) => {
-                      const zoneCount = Number(zoneObj.chairsCount) || 4;
-                      const count = tables.filter(
-                        (t) => Number(t.seats) === zoneCount || t.zone === zoneObj.name
-                      ).length;
-                      const active = tableZoneFilter === zoneObj.name;
-                      return (
-                        <button
-                          key={zoneObj.id}
-                          type="button"
-                          onClick={() => setTableZoneFilter(zoneObj.name)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                            active
-                              ? 'bg-[#3B2314] text-white'
-                              : 'bg-white border border-amber-200 text-[#3B2314] hover:bg-amber-50'
-                          }`}
-                        >
-                          <span>
-                            {zoneObj.name} ({count})
-                          </span>
-                        </button>
-                      );
-                    })}
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('seating')}
-                      className="ml-auto text-xs font-semibold text-amber-900 hover:underline px-2"
-                    >
-                      Manage Seating →
-                    </button>
                   </div>
 
                   {tableActionError && (
